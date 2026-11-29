@@ -1,0 +1,26 @@
+[package]
+name = "gnevify"
+version = "2.1.0"
+edition = "2024"
+description = "gnevify — музыкальный плеер SoundCloud"
+
+[[bin]]
+name = "gnevify"
+path = "main.rs"
+
+[dependencies]
+eframe = "0.29"
+egui = "0.29"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+rand = "0.8"
+reqwest = { version = "0.12", features = ["blocking", "json"] }
+dirs = "5"
+arboard = "3"
+rodio = "0.19"
+symphonia = { version = "0.5", features = ["aac", "isomp4", "mp3"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+ebur128 = "0.1.11"
+rfd = { version = "0.15.4", default-features = false }
+raw-window-handle = "0.6"

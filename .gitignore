@@ -1,0 +1,26 @@
+# Builds and IDE data
+**/target/
+**/dist/
+**/.ios-build-*/
+**/xcuserdata/
+*.xcuserstate
+**/.idea/
+*.iml
+__pycache__/
+*.pyc
+.DS_Store
+
+# Local settings and signing materials
+.env
+.env.*
+*.local.js
+*.p12
+*.p8
+*.pem
+*.key
+*.mobileprovision
+*.provisionprofile
+*.keychain*
+*.apk
+*.ipa
+*.exe

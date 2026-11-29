@@ -1,0 +1,8 @@
+<resources>
+    <style name="SplashTheme" parent="BaseTheme">
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowSplashScreenBackground">@color/background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher</item>
+    </style>
+    <style name="AppTheme" parent="SplashTheme" />
+</resources>
