@@ -19,6 +19,6 @@ The build uses Google's Android SDK Platform 36, Build Tools 36.1.0, and Platfor
 - `<input type="file">` opens the system picker. No storage permission is requested.
 - No native audio interface is defined. Keep audio in the web player until a separate native audio contract is agreed.
 
-## SoundCloud configuration for source builds
+## Provider configuration for source builds
 
-Before packaging, set `window.GnevifyPublicClient` in your local copy of `web/provider.js` to your own SoundCloud client ID. Never commit that local change. The public repository intentionally has no embedded credential.
+Before packaging, set `window.GnevifyPublicClient` in your local copy of `web/provider.js` to your own provider client ID. Never commit that local change. The public repository intentionally has no embedded credential.

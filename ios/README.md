@@ -36,6 +36,6 @@ The unsigned IPA cannot be installed as-is. With [AltStore Classic and AltServer
 - `python3 -B -m unittest discover -s tests -v` tests package validation, ZIP structure and repeatability using a synthetic fixture, not an installable app. `node tests/test_bridge.cjs` checks the bridge's JavaScript contract and, when present, the shared provider's callback handling.
 - On a real iPhone, verify search and playback (`currentTime` advances), next track, screen lock, lock-screen controls, library and history persistence across relaunch, and playlist import/export. Simulator or desktop tests cannot establish these behaviors or AltStore compatibility.
 
-## SoundCloud configuration for source builds
+## Provider configuration for source builds
 
-Before packaging, set `window.GnevifyPublicClient` in your local copy of `web/provider.js` to your own SoundCloud client ID. Never commit that local change. The public repository intentionally has no embedded credential.
+Before packaging, set `window.GnevifyPublicClient` in your local copy of `web/provider.js` to your own provider client ID. Never commit that local change. The public repository intentionally has no embedded credential.
