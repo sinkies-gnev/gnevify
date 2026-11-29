@@ -13,7 +13,7 @@ let refill=0,loadEpoch=0,hls=null,pending=false,wanted=false,retry=0,fail=0,reco
 const fmt=s=>{s=Math.floor(Number(s)||0);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
 const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
 function button(text,cls,fn){const n=node('button',cls,text);n.type='button';n.addEventListener('click',fn);return n;}
-function status(target,text){if(target)target.replaceChildren(node('p','empty-state status-row',text));}
+function status(target,text){if(target){target.textContent='';target.append(node('p','empty-state status-row',text));}}
 function validArt(s){return /^https:\/\/i1\.sndcdn\.com\/[a-zA-Z0-9_.%/-]+$/.test(s||'')?s:'';}
 function text(id,msg){const n=$(id);if(n)n.textContent=msg;}
 function toast(msg){const n=$('toast');if(!n)return;n.hidden=false;n.textContent=msg;n.dataset.visible='true';clearTimeout(toastTimer);toastTimer=setTimeout(()=>{n.hidden=true;n.dataset.visible='false';},2400);}
@@ -36,14 +36,15 @@ function view(name,{restore=false,focus=false}={}){
 function openPlaylist(id){libraryScroll=activeView==='library'?$('main').scrollTop:0;openList=id;view('playlist',{focus:true});}
 function closePlaylist(){openList=null;view('library',{restore:true,focus:true});}
 window.GnevifyBack=()=>{
- const modal=[...document.querySelectorAll('dialog[open]')].at(-1);if(modal){modal.close();return true;}
+ const dialogs=document.querySelectorAll('dialog[open]');
+ const modal=dialogs[dialogs.length-1];if(modal){modal.close();return true;}
  if(activeView==='playlist'){closePlaylist();return true;}
  if(activeView==='about'){view(aboutFrom,{focus:true});return true;}
  if(activeView!=='wave'){view('wave',{focus:true});return true;}
  return false;
 };
 function trackRows(root,items, opts={}){
- if(!root)return;root.replaceChildren();if(!items.length){status(root,opts.empty||'Здесь пока нет треков');return;}
+ if(!root)return;root.textContent='';if(!items.length){status(root,opts.empty||'Здесь пока нет треков');return;}
  const list=node('ul','track-list');root.append(list);
  for(const [i,t] of items.entries()){
   const row=node('li','track-row');const control=button('','row-main',()=>start(items,i,!!opts.radio));control.setAttribute('aria-label',`Слушать: ${t.title}, ${t.artist}`);
@@ -85,7 +86,7 @@ function addTrack(t){
 function exportList(list){const doc={format:'gnevify-playlist',version:1,name:list.name,tracks:list.tracks.map(({id,artist,title,duration})=>({id,artist,title,duration}))};const blob=new Blob([JSON.stringify(doc,null,2)],{type:'application/json'});const filename=list.name.replace(/[<>:\x22/\\|?*]/g,'_')+'.json';const file=new File([blob],filename,{type:blob.type});if(navigator.canShare?.({files:[file]})){void navigator.share({files:[file]}).catch(e=>{if(e.name!=='AbortError')toast('Не удалось сохранить плейлист');});return;}const a=node('a');a.download=filename;const url=URL.createObjectURL(blob);a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 const tracksCount=n=>`${n} ${n%100>=11&&n%100<=14?'треков':n%10===1?'трек':n%10>=2&&n%10<=4?'трека':'треков'}`;
 function library(){
- const root=$('library-results');root.replaceChildren();
+ const root=$('library-results');root.textContent='';
  for(const item of [{id:'likes',name:'Лайкнутые',tracks:likes},...lists]){
   const open=button('','playlist-card',()=>openPlaylist(item.id)), mark=node('span','collection-mark');mark.append(icon(item.id==='likes'?'heart':'music'));
   const copy=node('span','collection-copy');copy.append(node('strong','',item.name),node('small','',tracksCount(item.tracks.length)));
@@ -97,7 +98,7 @@ function playlist(){
  const root=$('playlist-page'), smartList=openList==='likes';
  const list=smartList?{name:'Лайкнутые',tracks:likes}:lists.find(l=>l.id===openList);
  if(!list){closePlaylist();return;}
- root.replaceChildren();
+ root.textContent='';
  const hero=node('header','playlist-title'), mark=node('span','collection-mark');mark.append(icon(smartList?'heart':'music'));
  const copy=node('div','page-heading'), name=node('h1','',list.name);name.id='playlist-heading';copy.append(name,node('p','',tracksCount(list.tracks.length)));hero.append(mark,copy);root.append(hero);
  const toolbar=node('div','playlist-tools');
@@ -127,7 +128,7 @@ async function daily(){
    const popular=unique(await S.charts());if(popular.length)mixes.push({title:'Сейчас популярно',tracks:popular.slice(0,15),label:'ПОПУЛЯРНОЕ'});
   }
   if(revision!==dailyRevision)return;
-  root.replaceChildren();
+  root.textContent='';
   if(!mixes.length){status(root,seeds.length?'Пока мало похожих треков. Попробуй добавить музыку разных исполнителей.':'Сейчас не удалось получить треки из чарта.');root.append(button('Обновить','button',()=>daily()));return;}
   if(!seeds.length)root.append(node('p','status','Персональные миксы появятся после лайков или прослушиваний. Пока можно включить чарт.'));
   for(const m of mixes){
@@ -341,13 +342,19 @@ function supportsDSP(info){
 function prepareGraph(deck){
  if(!deck||!Audio)return false;
  try{
-  audioContext??=new Audio();
+  if(!audioContext)audioContext=new Audio();
   if(!graphs.has(deck)){
    const source=audioContext.createMediaElementSource(deck);
-   const analyser=audioContext.createAnalyser();
+   const splitter=audioContext.createChannelSplitter?.(2);
+   // A mono analyser can cancel opposite-polarity stereo before measuring it.
+   const probes=Array.from({length:splitter?2:1},(_,channel)=>{
+    const analyser=audioContext.createAnalyser();
+    if(splitter)splitter.connect(analyser,channel);else source.connect(analyser);
+    return {analyser,samples:new Float32Array(analyser.fftSize)};
+   });
+   if(splitter)source.connect(splitter);
    const output=audioContext.createGain();
    output.gain.value=0;
-   source.connect(analyser);
    const chain=EQ.createChain(audioContext,source,output);
    const ceiling=audioContext.createDynamicsCompressor?.();
    if(ceiling){
@@ -355,7 +362,7 @@ function prepareGraph(deck){
     ceiling.attack.value=.001;ceiling.release.value=.08;
     output.connect(ceiling);ceiling.connect(audioContext.destination);
    }else output.connect(audioContext.destination);
-   const graph={analyser,output,chain,samples:new Float32Array(analyser.fftSize)};
+   const graph={source,probes,output,chain};
    graphs.set(deck,graph);chain.apply(eqState);
   }
   if(audioContext.state!=='running')void audioContext.resume().catch(()=>{});
@@ -371,7 +378,7 @@ function bindMeter(deck,graph){
  meterNode.onaudioprocess=event=>{
   const buffer=event.inputBuffer;
   if(!normalize||!graph.track||deck.paused||deck.seeking||deck.readyState<2)return;
-  graph.meter??=Level.createMeter(buffer.sampleRate);
+  if(!graph.meter)graph.meter=Level.createMeter(buffer.sampleRate);
   graph.meter.add(Array.from({length:Math.min(2,buffer.numberOfChannels)},(_,index)=>buffer.getChannelData(index)));
   if(++graph.callbacks%12!==0)return;
   const result=graph.meter.measure();
@@ -383,7 +390,7 @@ function bindMeter(deck,graph){
   }
   volumes();if(deck===audio)eqStatus();
  };
- graph.analyser.connect(meterNode);meterNode.connect(silent);silent.connect(audioContext.destination);
+ graph.source.connect(meterNode);meterNode.connect(silent);silent.connect(audioContext.destination);
  graph.meterNode=meterNode;
 }
 function resetGraph(deck,track){
@@ -393,8 +400,10 @@ function resetGraph(deck,track){
  if(normalize)try{bindMeter(deck,graph);}catch{}
 }
 function hasSignal(graph){
- graph.analyser.getFloatTimeDomainData(graph.samples);
- return graph.samples.some(v=>Math.abs(v)>1e-5);
+ return graph.probes.some(({analyser,samples})=>{
+  analyser.getFloatTimeDomainData(samples);
+  return samples.some(value=>Math.abs(value)>1e-5);
+ });
 }
 function eqStatus(){
  const graph=graphs.get(audio);
@@ -422,8 +431,8 @@ function fallbackEQ(epoch,route){
  eqFallback=true;attachStream(streamInfo,epoch,audio.currentTime||seekRestore,false);return true;
 }
 function attachStream(info,epoch,position=0,processed=wantsDSP()&&!eqFallback){
- const route=++routeEpoch;clearAudio();
  if(processed&&(!supportsDSP(info)||!prepareGraph(processedAudio))){eqFallback=true;processed=false;}
+ const route=++routeEpoch;clearAudio();
  audio=processed?processedAudio:plainAudio;
  if(processed)resetGraph(audio,q?.items[q.at]);
  volumes();seekRestore=position;pending=true;eqStatus();render();
@@ -435,11 +444,10 @@ function attachStream(info,epoch,position=0,processed=wantsDSP()&&!eqFallback){
  if(processed)reportSilence(epoch,route);
 }
 function enableDSP(){
- if(!wantsDSP())return;
- prepareGraph(processedAudio);
- if(streamInfo&&!isProcessed(audio)){
-  eqFallback=false;attachStream(streamInfo,loadEpoch,audio.currentTime||seekRestore);
- }
+ if(!wantsDSP()||eqFallback)return;
+ if(streamInfo&&!supportsDSP(streamInfo)){eqFallback=true;eqStatus();return;}
+ if(!prepareGraph(processedAudio)){if(streamInfo){eqFallback=true;eqStatus();}return;}
+ if(streamInfo&&!isProcessed(audio))attachStream(streamInfo,loadEpoch,audio.currentTime||seekRestore,true);
 }
 function changeAudioEQ(previous){
  for(const graph of graphs.values())graph.chain.apply(eqState);

@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const read=name=>fs.readFileSync(`${__dirname}/../web/${name}`,'utf8');
 const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
 
-function player({enabled=false,seconds=0,eq=false,normalize=false,pcm=true,audioAPI=true,ua='Chrome/130',volumeWorks=true,hls=false}={}){
+function player({enabled=false,seconds=0,eq=false,normalize=false,pcm=true,antiPhase=false,audioAPI=true,ua='Chrome/130',volumeWorks=true,hls=false}={}){
  const fixtures=[1,2,3].map(id=>({id,title:`Track ${id}`,artist:'Fixture',duration:30}));
  class Element {
   constructor(id){this.id=id;this.htmlFor={};this.listeners={};this.dataset={};this.children=[];this.attrs={};this.style={setProperty(){}};this.classList={toggle(){}};this.parentElement=this;this.value=id==='volume'?'1':'0';this.paused=true;this.currentTime=0;this.duration=30;this.readyState=0;this._volume=1;}
@@ -19,6 +19,8 @@ function player({enabled=false,seconds=0,eq=false,normalize=false,pcm=true,audio
   getAttribute(name){return this.attrs[name]??null;}
   removeAttribute(name){delete this.attrs[name];}
   append(...kids){this.children.push(...kids);}
+  set textContent(value){this._textContent=value;this.children=[];}
+  get textContent(){return this._textContent;}
   replaceChildren(...kids){this.children=kids;}
   closest(){return this;}
   matches(){return false;}
@@ -36,7 +38,8 @@ function player({enabled=false,seconds=0,eq=false,normalize=false,pcm=true,audio
  context.GnevifyProvider={search:async()=>fixtures,stream(t){requests.push(t.id);return held?.id===t.id?held.wait:Promise.resolve(info(t.id));},groups:async()=>[]};
  if(audioAPI)context.AudioContext=class {
   constructor(){this.state='running';this.sampleRate=48000;this.currentTime=0;this.destination={};}
-  createAnalyser(){return {fftSize:8,connect(){},getFloatTimeDomainData:data=>data.fill(pcm?.2:0)};}
+  createAnalyser(){return {fftSize:8,connect(){},getFloatTimeDomainData(data){data.fill(pcm?(antiPhase?(this.channel===0?.2:this.channel===1?-.2:0):.2):0);}};}
+  createChannelSplitter(){return {connect(analyser,channel){analyser.channel=channel;}};}
   createMediaElementSource(media){return {connect(){},media};}
   createGain(){const n={connect(){},gain:{value:1,setTargetAtTime(value){this.value=value;}}};graphs.push(n);return n;}
   createScriptProcessor(){return {connect(){},disconnect(){}};}
@@ -155,4 +158,41 @@ test('silent WebKit graph returns to the dry route at the current position',asyn
  for(let n=1;n<=4;n++)await p.at(a,n);
  assert.equal(dry.src,'/tone1.wav');dry.emit('loadedmetadata');assert.equal(dry.currentTime,4);
  assert.equal(p.el('crossfade-hint').textContent,'Для этого потока переход недоступен');
+});
+
+
+test('changing crossfade does not reload unsupported native HLS',async()=>{
+ const p=player({ua:'iPhone Safari',volumeWorks:false,hls:true});await p.start();
+ const dry=p.el('audio'), slider=p.el('crossfade');await p.at(dry,8);
+ const playCalls=dry.playCalls;
+ for(const seconds of [2,4,6]){slider.value=seconds;slider.emit('input');await flush();}
+ assert.equal(dry.currentTime,8);
+ assert.equal(dry.playCalls,playCalls);
+ assert.equal(dry.paused,false);
+});
+test('slider does not retry a WebKit graph that already fell back after silence',async()=>{
+ const p=player({seconds:5,ua:'iPhone Safari',volumeWorks:false,pcm:false});await p.start();
+ const processed=p.el('audio-eq'),dry=p.el('audio');
+ for(let n=1;n<=4;n++)await p.at(processed,n);
+ dry.emit('loadedmetadata');
+ p.el('crossfade').value=8;p.el('crossfade').emit('input');await flush();
+ assert.equal(processed.src,null);
+ assert.equal(dry.currentTime,4);
+ assert.equal(dry.paused,false);
+});
+test('opposite-polarity stereo is valid PCM on both processed decks',async()=>{
+ const p=player({seconds:5,ua:'iPhone Safari',volumeWorks:false,antiPhase:true});await p.start();
+ const a=p.el('audio-eq'),b=p.el('audio-eq-mix');
+ await p.at(a,20);await p.at(a,25);b.currentTime=2.5;await p.at(a,27.5);
+ assert.equal(p.graphs[0].gain.value,.5);
+ assert.equal(p.graphs[1].gain.value,.5);
+});
+
+
+test('empty provider configuration fails before making a request',async()=>{
+ const source=fs.readFileSync(`${__dirname}/../web/provider-api.js`,'utf8');
+ const context={GnevifyEngine:{parse:()=>null},GnevifyPublicClient:'',fetch:()=>{throw Error('request should not run')}};
+ context.window=context;context.URL=URL;
+ vm.runInNewContext(source,context);
+ await assert.rejects(()=>context.GnevifyProvider.search('fixture'),/Каталог не настроен/);
 });

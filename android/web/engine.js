@@ -1,6 +1,6 @@
 (function(global){
 'use strict';
-const key = s => String(s || '').toLowerCase().replaceAll('ё','е').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const key = s => String(s || '').toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 function genre(s){const k=key(s);return ({'hip hop rap':'hip hop',rap:'hip hop','рэп':'hip hop','drum bass':'drum and bass',dnb:'drum and bass','alt rock':'alternative rock'})[k] || (/^\d+$/.test(k) ? '' : k);}
 const tagset=s=>new Set((String(s||'').match(/"[^"]+"|[^\s]+/g)||[]).slice(0,64).map(key).filter(k=>k.length>=3&&!['mix','prod','music','soundcloud','remix','featuring','feat'].includes(k)));
 function parse(raw){

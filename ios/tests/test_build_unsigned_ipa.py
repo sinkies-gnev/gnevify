@@ -6,6 +6,7 @@ import stat
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 import build_unsigned_ipa as ipa
@@ -102,14 +103,12 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual(expected, {"com.apple.security.application-groups": ["group.com.gnevify.ios"]})
 
     def test_rejects_source_entitlement_that_does_not_match_verified_group(self):
-        source = ipa.ROOT / "GNEVIFY" / "WidgetAppGroup.entitlements"
-        original = source.read_bytes()
-        try:
-            source.write_bytes(plistlib.dumps({"com.apple.security.application-groups": ["group.other"]}))
+        source = self.root / "GNEVIFY" / "WidgetAppGroup.entitlements"
+        source.parent.mkdir()
+        source.write_bytes(plistlib.dumps({"com.apple.security.application-groups": ["group.other"]}))
+        with patch.object(ipa, "ROOT", self.root):
             with self.assertRaisesRegex(ValueError, "did not resolve"):
                 ipa.resolved_altstore_entitlements(self.app, "group.com.gnevify.ios")
-        finally:
-            source.write_bytes(original)
 
     def test_rejects_unexpanded_group_even_when_plists_agree(self):
         for info in (self.info, self.widget_info):
