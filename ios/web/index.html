@@ -36,31 +36,14 @@
     <symbol id="i-heart" viewBox="0 0 24 24"><path d="M20.8 5.8a5.1 5.1 0 0 0-7.2 0L12 7.4l-1.6-1.6a5.1 5.1 0 0 0-7.2 7.2L12 21l8.8-8a5.1 5.1 0 0 0 0-7.2Z"/></symbol>
     <symbol id="i-volume" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zm13-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
     <symbol id="i-dots" viewBox="0 0 24 24"><circle class="solid" cx="5" cy="12" r="1.6"/><circle class="solid" cx="12" cy="12" r="1.6"/><circle class="solid" cx="19" cy="12" r="1.6"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
+    <symbol id="i-record" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M7 12a5 5 0 0 1 5-5m5 5a5 5 0 0 1-5 5"/></symbol>
   </svg>
-
-  <!-- Decorative only; never intercepts input or waits on app.js. -->
-  <div class="brand-intro" aria-hidden="true"><img src="./logo.png" alt="" width="88" height="88"><span>GNEVIFY</span></div>
 
   <div class="app-shell" id="app">
     <header class="masthead">
       <div class="brand"><span class="brand-mark"><img src="./logo.png" width="32" height="32" alt=""></span><span>GNEVIFY</span></div>
-      <details id="settings" class="settings">
-        <summary class="icon-button" aria-label="Настройки" aria-controls="settings-panel"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-settings" xlink:href="#i-settings" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg></summary>
-        <section class="settings-panel" id="settings-panel" aria-labelledby="settings-title">
-          <div class="page-heading compact"><h2 id="settings-title">Настройки</h2><p>Звук и воспроизведение</p></div>
-          <div class="setting-row">
-            <div class="setting-label"><label for="volume">Громкость</label><output for="volume" id="volume-value">80%</output></div>
-            <input class="slider" type="range" id="volume" min="0" max="1" step="0.01" value="0.8" style="--fill:80%">
-          </div>
-          <label class="setting-row setting-toggle" id="normalize-row" hidden><span>Нормализация громкости</span><input id="normalize" type="checkbox" role="switch"></label>
-          <div class="setting-row" id="crossfade-row" hidden>
-            <div class="setting-label"><label for="crossfade">Кроссфейд</label><output for="crossfade" id="crossfade-value">Выкл.</output></div>
-            <input class="slider" type="range" id="crossfade" min="0" max="12" step="1" value="0">
-          </div>
-          <button type="button" id="eq-open" class="button eq-launch" aria-haspopup="dialog" aria-controls="equalizer"><span>Эквалайзер</span><span id="eq-summary">Выкл.</span></button>
-          <p id="settings-status" class="status" role="status" hidden></p>
-        </section>
-      </details>
+      <button type="button" id="about-shortcut" class="icon-button quiet" data-view="about" aria-label="О приложении"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg></button>
     </header>
 
     <main class="main" id="main" tabindex="-1">
@@ -70,6 +53,7 @@
           <p id="wave-subtitle">Начни слушать — волна подстроится под тебя</p>
         </div>
         <div class="wave-card">
+          <span aria-hidden="true" class="wave-bars"><i style="--bar:8%"></i><i style="--bar:12%"></i><i style="--bar:20%"></i><i style="--bar:13%"></i><i style="--bar:34%"></i><i style="--bar:55%"></i><i style="--bar:40%"></i><i style="--bar:73%"></i><i style="--bar:49%"></i><i style="--bar:85%"></i><i style="--bar:57%"></i><i style="--bar:96%"></i><i style="--bar:71%"></i><i style="--bar:42%"></i><i style="--bar:61%"></i><i style="--bar:34%"></i><i style="--bar:47%"></i><i style="--bar:24%"></i><i style="--bar:14%"></i><i style="--bar:10%"></i></span>
           <div class="wave-copy">
             <p id="wave-kicker" class="eyebrow">Радио</p>
             <h2 id="wave-title">Включи волну</h2>
@@ -82,8 +66,8 @@
         </div>
         <div class="wave-secondary">
           <section class="small-card" id="wave-mix-card" hidden aria-labelledby="wave-mix-heading">
-            <h2 id="wave-mix-heading">Сведение</h2><p id="wave-mix-status">Тональность и темп</p>
-            <button class="button compact-button" id="wave-mix" type="button" aria-pressed="false">Микс</button>
+            <div><h2 id="wave-mix-heading">Сведение</h2><p id="wave-mix-status" role="status">Микс выключен</p></div>
+            <button class="button compact-button" id="wave-mix" type="button" aria-pressed="false" aria-describedby="wave-mix-status">Микс</button>
           </section>
           <section class="small-card up-next" aria-labelledby="up-next-heading">
             <h2 id="up-next-heading">Далее</h2>
@@ -95,16 +79,16 @@
       </section>
 
       <section id="view-daily" class="view" aria-labelledby="daily-heading" hidden>
-        <div class="page-heading"><h1 id="daily-heading">Миксы дня</h1><p>Подборки по твоим прослушиваниям, жанрам и связям между треками</p></div>
+        <div class="page-heading"><h1 id="daily-heading">Миксы дня</h1><p>Готовые подборки для прослушивания</p></div>
         <div id="daily-results" class="results" aria-busy="false">
           <div class="state" data-state="empty"><span class="state-icon"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-music" xlink:href="#i-music" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg></span><h2>Пока нет миксов</h2><p>Начни слушать музыку, чтобы собрать свои подборки.</p></div>
         </div>
       </section>
 
       <section id="view-search" class="view" aria-labelledby="search-heading" hidden>
-        <div class="page-heading"><h1 id="search-heading">Поиск</h1><p>Треки и публичные плейлисты SoundCloud</p></div>
+        <div class="page-heading"><h1 id="search-heading">Поиск</h1><p>Треки и исполнители</p></div>
         <form id="search-form" class="search-form" role="search">
-          <label class="visually-hidden" for="search-input">Поиск в SoundCloud</label>
+          <label class="visually-hidden" for="search-input">Поиск по каталогу</label>
           <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-search" xlink:href="#i-search" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg>
           <input type="search" id="search-input" name="q" placeholder="Трек или исполнитель" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" required>
           <button class="button primary" id="search-submit" type="submit">Найти</button>
@@ -121,25 +105,41 @@
       <section id="view-library" class="view" aria-labelledby="library-heading" hidden>
         <div class="page-heading"><h1 id="library-heading">Медиатека</h1><p>Лайкнутые треки и твои плейлисты</p></div>
         <div class="library-actions">
-          <button class="button primary" type="button" id="playlist-new"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-plus" xlink:href="#i-plus" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg> <span>Создать плейлист</span></button>
-          <label class="button file-button" for="playlist-import"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-import" xlink:href="#i-import" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg> <span>Импорт JSON</span><input type="file" id="playlist-import" class="visually-hidden" accept=".json,.gnevify,application/json"></label>
+          <button class="button primary" type="button" id="playlist-new"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Создать</span></button>
+          <button class="button" type="button" id="import-open"><svg class="icon" aria-hidden="true"><use href="#i-import"/></svg><span>Импорт</span></button>
         </div>
-        <details class="playlist-link-import">
-          <summary class="button">Импорт по ссылке</summary>
-          <form id="playlist-link-form" class="search-form">
-            <label class="visually-hidden" for="playlist-link">Публичная ссылка на плейлист</label>
-            <input id="playlist-link" type="text" inputmode="url" maxlength="4096" placeholder="Spotify или Яндекс Музыка" required autocomplete="off" autocapitalize="off" spellcheck="false">
-            <button type="submit" id="playlist-link-submit" class="button primary">Импорт</button>
-          </form>
-          <p id="playlist-link-status" class="status" role="status"></p>
-        </details>
+        <p class="section-label">Коллекция</p>
         <div id="library-results" class="results" aria-busy="false">
           <div class="state" data-state="empty"><span class="state-icon"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-heart" xlink:href="#i-heart" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg></span><h2>Здесь пока пусто</h2><p>Сохраняй любимые треки и собирай плейлисты.</p></div>
         </div>
       </section>
+      <section id="view-settings" class="view" aria-labelledby="settings-heading" hidden>
+        <div class="page-heading"><h1 id="settings-heading">Настройки</h1><p>Звук и воспроизведение</p></div>
+        <section class="settings-eq" id="equalizer" aria-labelledby="eq-heading">
+          <div class="split-heading"><div><h2 id="eq-heading">Эквалайзер</h2><p class="eq-caption">10 полос · 31 Гц — 16 кГц</p></div><label class="switch"><input id="eq-enabled" type="checkbox" role="switch" aria-label="Включить эквалайзер"></label></div>
+          <div class="eq-presets" id="eq-presets" aria-label="Пресеты"></div>
+          <div class="eq-control"><div><label for="eq-preamp">Предусиление</label><output for="eq-preamp" id="eq-preamp-value">0 дБ</output></div><input type="range" id="eq-preamp" class="slider" min="-12" max="12" step="0.5" value="0"></div>
+          <div class="eq-bands" id="eq-bands" role="group" aria-label="Частотные полосы"></div>
+          <p id="eq-status" class="eq-caption" role="status"></p>
+        </section>
+        <div class="setting-row"><div class="setting-label"><label for="volume">Громкость</label><output for="volume" id="volume-value">80%</output></div>
+          <input class="slider" type="range" id="volume" min="0" max="1" step="0.01" value="0.8" style="--fill:80%">
+        </div>
+
+        <div class="setting-row" id="crossfade-row" hidden>
+          <div class="setting-label"><label for="crossfade">Кроссфейд</label><output for="crossfade" id="crossfade-value">Выкл.</output></div>
+          <input class="slider" type="range" id="crossfade" min="0" max="12" step="1" value="0" aria-describedby="crossfade-hint">
+          <p id="crossfade-hint" class="status">Без эквалайзера. В режиме «Микс» переход длится до 1,3 с, порядок треков сохраняется.</p>
+        </div>
+      </section>
+      <section id="view-playlist" class="view" aria-labelledby="playlist-heading" hidden>
+        <button type="button" id="playlist-back" class="button back-link"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg><span>Медиатека</span></button>
+        <div id="playlist-page"></div>
+      </section>
       <section id="view-about" class="view" aria-labelledby="about-heading" hidden>
+        <button class="button back-link" id="about-back" type="button"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg><span>Назад</span></button>
         <div class="page-heading"><h1 id="about-heading">О приложении</h1><p>GNEVIFY</p></div>
-        <p class="about-copy">Музыкальный плеер с каталогом SoundCloud. «Моя волна» и «Миксы дня» подбирают музыку по твоим лайкам, сохранённым трекам и прослушиваниям.</p>
+        <p class="about-copy">Музыкальный плеер. «Моя волна» и «Миксы дня» подбирают музыку по твоим лайкам, сохранённым трекам и прослушиваниям.</p>
         <p class="about-copy">Медиатека и история хранятся на устройстве. Для поиска и прослушивания нужен интернет.</p>
         <h2 class="section-title about-heading">Разработчики</h2>
         <ul class="about-credits">
@@ -150,8 +150,10 @@
     </main>
 
     <footer class="dock">
+      <div class="mini-reveal"><div class="mini-slot">
       <section id="player" class="player" aria-label="Мини-плеер">
         <audio id="audio" playsinline preload="none"></audio>
+        <audio id="audio-mix" playsinline preload="none"></audio>
         <audio id="audio-eq" playsinline disableremoteplayback preload="none" crossorigin="anonymous"></audio>
         <div class="player-main">
           <button id="player-open" class="player-meta" type="button" aria-label="Открыть плеер" aria-describedby="track-title track-artist" aria-haspopup="dialog" aria-controls="now-playing">
@@ -160,23 +162,22 @@
             <span class="player-caret" aria-hidden="true"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-up" xlink:href="#i-up" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg></span>
           </button>
           <div class="transport" role="group" aria-label="Управление воспроизведением">
-            <button type="button" class="icon-button" id="prev" aria-label="Предыдущий трек" disabled><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-prev" xlink:href="#i-prev" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg></button>
             <button type="button" class="icon-button primary play-button" id="play" aria-label="Воспроизвести" data-playing="false"><svg class="icon icon-play" aria-hidden="true" focusable="false"><use href="#i-play" xlink:href="#i-play" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg> <svg class="icon icon-pause" aria-hidden="true" focusable="false"><use href="#i-pause" xlink:href="#i-pause" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg></button>
             <button type="button" class="icon-button" id="next" aria-label="Следующий трек" disabled><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-next" xlink:href="#i-next" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg></button>
-            <button type="button" class="icon-button shuffle-button" id="shuffle" aria-label="Перемешать" aria-pressed="false"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-shuffle" xlink:href="#i-shuffle" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg></button>
           </div>
         </div>
         <div class="timeline">
-          <span id="elapsed">0:00</span><input id="progress" class="slider" type="range" min="0" max="100" step="0.1" value="0" aria-label="Перемотка" disabled><span id="duration">0:00</span>
+          <span id="elapsed">0:00</span><input id="progress" class="slider" tabindex="-1" aria-hidden="true" type="range" min="0" max="100" step="0.1" value="0" aria-label="Перемотка" disabled><span id="duration">0:00</span>
         </div>
-        <p id="player-status" class="player-status" role="status"></p>
+        <p id="player-status" class="visually-hidden" role="status" hidden></p>
       </section>
+      </div></div>
       <nav class="bottom-nav" aria-label="Основная навигация">
-        <button type="button" data-view="wave" aria-controls="view-wave" aria-current="page"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-wave" xlink:href="#i-wave" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg><span>Моя волна</span></button>
-        <button type="button" data-view="daily" aria-controls="view-daily"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-music" xlink:href="#i-music" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg><span>Миксы дня</span></button>
+        <button type="button" data-view="wave" aria-controls="view-wave" aria-current="page"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-wave" xlink:href="#i-wave" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg><span>Волна</span></button>
+        <button type="button" data-view="daily" aria-controls="view-daily"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-music" xlink:href="#i-music" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg><span>Миксы</span></button>
         <button type="button" data-view="search" aria-controls="view-search"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-search" xlink:href="#i-search" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg><span>Поиск</span></button>
         <button type="button" data-view="library" aria-controls="view-library"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-library" xlink:href="#i-library" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg><span>Медиатека</span></button>
-        <button type="button" data-view="about" aria-controls="view-about" aria-label="О приложении"><svg class="icon" aria-hidden="true"><use href="#i-info" xlink:href="#i-info" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg><span>О нас</span></button>
+        <button type="button" data-view="settings" aria-controls="view-settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span>Настройки</span></button>
       </nav>
     </footer>
   </div>
@@ -194,22 +195,29 @@
           <button class="icon-button" type="button" id="now-next" aria-label="Следующий трек" disabled><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-next" xlink:href="#i-next" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg></button>
           <button class="icon-button shuffle-button" type="button" id="now-shuffle" aria-label="Перемешать" aria-pressed="false"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-shuffle" xlink:href="#i-shuffle" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg></button>
         </div>
-        <button id="now-eq" class="button eq-launch" type="button" aria-haspopup="dialog" aria-controls="equalizer"><span>Эквалайзер</span><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
+        <button id="now-eq" class="button eq-launch" type="button"><span>Эквалайзер</span><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
         <p id="now-status" class="player-status" role="status"></p>
       </div>
     </div>
   </dialog>
-  <dialog id="equalizer" aria-labelledby="eq-heading">
-    <section class="eq-sheet">
-      <header class="sheet-header"><h2 id="eq-heading">Эквалайзер</h2><form method="dialog"><button type="submit" id="eq-close" class="icon-button bordered" aria-label="Закрыть эквалайзер" autofocus><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></button></form></header>
-      <p class="eq-caption">10 полос · 31 Гц — 16 кГц</p>
-      <label class="setting-row setting-toggle"><span>Включить эквалайзер</span><input id="eq-enabled" type="checkbox" role="switch"></label>
-      <div class="eq-presets" id="eq-presets" aria-label="Пресеты"></div>
-      <div class="eq-control"><div><label for="eq-preamp">Предусиление</label><output for="eq-preamp" id="eq-preamp-value">0 дБ</output></div><input type="range" id="eq-preamp" class="slider" min="-12" max="12" step="0.5" value="0"></div>
-      <div class="eq-bands" id="eq-bands" role="group" aria-label="Частотные полосы"></div>
-      <p id="eq-status" class="eq-caption" role="status"></p>
-    </section>
+  <dialog id="create-playlist" class="task-sheet" aria-labelledby="create-heading">
+    <form id="create-form" class="task-content">
+      <header class="sheet-header"><h2 id="create-heading">Новый плейлист</h2><button type="button" class="icon-button quiet" data-dismiss="create-playlist" aria-label="Закрыть"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></button></header>
+      <label for="create-name">Название</label><input class="field" id="create-name" maxlength="90" required autofocus placeholder="Название плейлиста">
+      <button type="submit" class="button primary">Создать плейлист</button>
+    </form>
   </dialog>
-  <div id="toast" class="toast" role="status" aria-atomic="true"></div>
+  <dialog id="import-playlist" class="task-sheet" aria-labelledby="import-heading">
+    <div class="task-content">
+      <header class="sheet-header"><h2 id="import-heading">Импорт плейлиста</h2><button type="button" class="icon-button quiet" data-dismiss="import-playlist" aria-label="Закрыть"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></button></header>
+      <form id="playlist-link-form" class="import-form"><label for="playlist-link">Публичная ссылка</label>
+        <input class="field" id="playlist-link" type="text" inputmode="url" maxlength="4096" placeholder="Spotify или Яндекс Музыка" required autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button type="submit" id="playlist-link-submit" class="button primary">Импортировать по ссылке</button>
+        <p id="playlist-link-status" class="status" role="status"></p>
+      </form>
+      <label class="button file-button" for="playlist-import"><svg class="icon" aria-hidden="true"><use href="#i-import"/></svg><span>Выбрать файл JSON</span><input type="file" id="playlist-import" class="visually-hidden" accept=".json,.gnevify,application/json"></label>
+    </div>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-atomic="true" hidden></div>
 </body>
 </html>

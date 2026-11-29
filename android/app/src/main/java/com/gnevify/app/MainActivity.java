@@ -3,9 +3,19 @@ package com.gnevify.app;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.view.DisplayCutout;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.webkit.MimeTypeMap;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -14,6 +24,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -28,6 +39,9 @@ public final class MainActivity extends Activity {
     private WebView web;
     private SoundCloudBridge bridge;
     private ValueCallback<Uri[]> upload;
+    private boolean pageReady;
+    private String insetScript;
+    private String appliedInsetScript;
 
     private void openDeveloperLink(Uri url) {
         try {
@@ -39,8 +53,15 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        configureEdgeToEdge();
+        int background = Color.rgb(10, 10, 10);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(background);
+        root.setOnApplyWindowInsetsListener(this::applyWindowInsets);
         web = new WebView(this);
-        web.setBackgroundColor(Color.rgb(10, 10, 10));
+        web.setBackgroundColor(background);
+        root.addView(web, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -50,6 +71,20 @@ public final class MainActivity extends Activity {
         // Audio may start after an async bridge response to a tap, or advance to the next track.
         s.setMediaPlaybackRequiresUserGesture(false);
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                pageReady = false;
+                appliedInsetScript = null;
+            }
+            @Override public void onPageCommitVisible(WebView view, String url) {
+                pageReady = WrapperPolicy.assetPath(url) != null;
+                publishInsets();
+            }
+            @Override public void onPageFinished(WebView view, String url) {
+                // Reapply in case the root element was replaced during load.
+                pageReady = WrapperPolicy.assetPath(url) != null;
+                appliedInsetScript = null;
+                publishInsets();
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 if (request.isForMainFrame() && request.hasGesture() && WrapperPolicy.isDeveloperLink(request.getUrl().toString())) {
                     openDeveloperLink(request.getUrl());
@@ -94,8 +129,98 @@ public final class MainActivity extends Activity {
                     jsString(id) + "," + status + "," + jsString(text) + ");", null);
         }));
         web.addJavascriptInterface(bridge, "GnevifyNative");
-        setContentView(web);
+        setContentView(root);
+        root.requestApplyInsets();
         if (state == null || web.restoreState(state) == null) web.loadUrl(WrapperPolicy.ENTRY);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void configureEdgeToEdge() {
+        Window window = getWindow();
+        View decor = window.getDecorView();
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false);
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+            }
+        } else {
+            decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams params = window.getAttributes();
+            params.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30
+                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            window.setAttributes(params);
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.setStatusBarContrastEnforced(false);
+            // Keep the system scrim for three-button navigation; gesture navigation stays transparent.
+            window.setNavigationBarContrastEnforced(true);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private WindowInsets applyWindowInsets(View root, WindowInsets insets) {
+        int top, right, bottom, left, imeBottom;
+        WindowInsets forWeb = insets;
+        if (Build.VERSION.SDK_INT >= 30) {
+            Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            top = safe.top;
+            right = safe.right;
+            bottom = safe.bottom;
+            left = safe.left;
+            imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
+            // The root resizes the actual WebView; don't also shrink WebView's visual viewport.
+            forWeb = new WindowInsets.Builder(insets).setInsets(WindowInsets.Type.ime(), Insets.NONE).build();
+        } else {
+            // Legacy system-window insets can include the IME or omit bars behind layout flags.
+            WindowInsets stable = root.getRootWindowInsets();
+            if (stable == null) stable = insets;
+            top = stable.getStableInsetTop();
+            right = stable.getStableInsetRight();
+            bottom = stable.getStableInsetBottom();
+            left = stable.getStableInsetLeft();
+            imeBottom = insets.getSystemWindowInsetBottom();
+            imeBottom = imeBottom > bottom ? imeBottom : 0;
+            if (imeBottom > 0) {
+                forWeb = insets.replaceSystemWindowInsets(insets.getSystemWindowInsetLeft(),
+                        insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetRight(), 0);
+            }
+            if (Build.VERSION.SDK_INT >= 28) {
+                DisplayCutout cutout = stable.getDisplayCutout();
+                if (cutout != null) {
+                    top = Math.max(top, cutout.getSafeInsetTop());
+                    right = Math.max(right, cutout.getSafeInsetRight());
+                    bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+                    left = Math.max(left, cutout.getSafeInsetLeft());
+                }
+            }
+        }
+        if (root.getPaddingBottom() != imeBottom) root.setPadding(0, 0, 0, imeBottom);
+        // A keyboard that covers the bottom safe area already moved the WebView above it.
+        updateInsetScript(top, right, Math.max(0, bottom - imeBottom), left);
+        return forWeb;
+    }
+
+    private void updateInsetScript(int top, int right, int bottom, int left) {
+        float density = web.getResources().getDisplayMetrics().density;
+        insetScript = "(() => { const root = document.documentElement; if (!root) return; "
+                + "root.style.setProperty('--native-top', '" + top / density + "px');"
+                + "root.style.setProperty('--native-right', '" + right / density + "px');"
+                + "root.style.setProperty('--native-bottom', '" + bottom / density + "px');"
+                + "root.style.setProperty('--native-left', '" + left / density + "px'); })();";
+        publishInsets();
+    }
+
+    private void publishInsets() {
+        if (!pageReady || web == null || WrapperPolicy.assetPath(web.getUrl()) == null
+                || insetScript == null || insetScript.equals(appliedInsetScript)) return;
+        appliedInsetScript = insetScript;
+        web.evaluateJavascript(insetScript, null);
     }
 
     private static String jsString(String value) {

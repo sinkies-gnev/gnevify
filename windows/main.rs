@@ -501,7 +501,7 @@ impl MusicApp {
                     ui.separator();
                     ui.add_space(8.0);
                     ui.label(RichText::new("Яндекс Музыка и Spotify").font(display_font(17.0)));
-                    ui.label(RichText::new("Скопируй публичную ссылку через «Поделиться». Совпадения ищем в SoundCloud.").color(SUBTLE));
+                    ui.label(RichText::new("Скопируй публичную ссылку через «Поделиться». Совпадения ищем в музыкальном каталоге.").color(SUBTLE));
                     ui.add_space(4.0);
                     let edit = ui.add(egui::TextEdit::singleline(&mut self.import_url)
                         .hint_text("music.yandex.ru/…  или  open.spotify.com/…").desired_width(390.0));
@@ -509,7 +509,7 @@ impl MusicApp {
                     online = ui.add_enabled(!self.import_url.trim().is_empty(),egui::Button::new("Импортировать по ссылке")).clicked()
                         || edit.lost_focus() && ui.input(|i|i.key_pressed(egui::Key::Enter));
                 });
-                if self.import_busy { ui.spinner(); ui.label("Ищем совпадения в SoundCloud…"); }
+                if self.import_busy { ui.spinner(); ui.label("Ищем совпадения в каталоге…"); }
                 if let Some(error) = &self.import_error { ui.label(RichText::new(error).color(RED)); }
             });
         self.import_open = open || self.import_busy;
@@ -814,7 +814,7 @@ impl MusicApp {
                 self.import_busy = false;
                 match result {
                     Ok((_, tracks, _)) if tracks.is_empty() => {
-                        self.import_error = Some("Не найдено ни одного точного совпадения в SoundCloud. Плейлист не создан.".into());
+                        self.import_error = Some("В каталоге нет точных совпадений. Плейлист не создан.".into());
                     }
                     Ok((title, tracks, skipped)) => {
                         self.import_open = false;
@@ -1187,7 +1187,7 @@ impl MusicApp {
         egui::ScrollArea::vertical().id_salt("about-scroll").show(ui, |ui| {
             let width = ui.available_width().min(600.0);
             ui.allocate_ui_with_layout(egui::vec2(width, 0.0), Layout::top_down(egui::Align::Min), |ui| {
-                ui.label(RichText::new("GNEVIFY — музыкальный плеер с каталогом SoundCloud. «Моя волна» и «Миксы дня» подбирают музыку по твоим лайкам, сохранённым трекам и прослушиваниям.").color(SUBTLE).size(16.0));
+                ui.label(RichText::new("GNEVIFY — музыкальный плеер. «Моя волна» и «Миксы дня» подбирают музыку по твоим лайкам, сохранённым трекам и прослушиваниям.").color(SUBTLE).size(16.0));
                 ui.add_space(8.0);
                 ui.label(RichText::new("Лайки, плейлисты и история хранятся на этом устройстве. Для поиска и прослушивания нужен интернет.").color(SUBTLE).size(14.0));
                 ui.add_space(24.0);
@@ -1332,7 +1332,7 @@ impl MusicApp {
     }
 
     fn view_search(&mut self, ui: &mut egui::Ui, fx: &Fx) {
-        Self::page_header(ui, fx, "Поиск", "Треки и публичные плейлисты SoundCloud");
+        Self::page_header(ui, fx, "Поиск", "Треки и публичные плейлисты");
         ui.add_space(16.0);
 
         let width = ui.available_width().min(850.0);
@@ -1532,7 +1532,7 @@ impl MusicApp {
         // заголовок
         ui.painter().text(egui::pos2(hr.left() + 160.0, hr.top() + 28.0), Align2::LEFT_TOP, "ПЛЕЙЛИСТ", FontId::proportional(10.5), fade_col(rgba(255, 255, 255, 140), fx.alpha));
         fit_text(ui.painter(),Rect::from_min_max(hr.min+egui::vec2(160.0,44.0),egui::pos2(hr.right()-24.0,hr.top()+88.0)),&name,30.0,fade_col(TEXT,fx.alpha));
-        ui.painter().text(egui::pos2(hr.left() + 160.0, hr.bottom() - 32.0), Align2::LEFT_CENTER, format!("{} треков \u{2022} SoundCloud", count), FontId::proportional(12.0), fade_col(SUBTLE, fx.alpha));
+        ui.painter().text(egui::pos2(hr.left() + 160.0, hr.bottom() - 32.0), Align2::LEFT_CENTER, format!("{} треков", count), FontId::proportional(12.0), fade_col(SUBTLE, fx.alpha));
 
         ui.add_space(10.0);
         let (bar, _) = ui.allocate_exact_size(Vec2::new(w, 54.0), Sense::hover());
@@ -2234,7 +2234,7 @@ impl MusicApp {
 
                 // ---- ПОДКЛЮЧЕНИЕ ----
                 ui.add_space(16.0);
-                ui.label(RichText::new("SOUNDCLOUD").size(10.5).color(SUBTLE));
+                ui.label(RichText::new("МУЗЫКАЛЬНЫЙ КАТАЛОГ").size(10.5).color(SUBTLE));
                 ui.add_space(8.0);
                 ui.label(RichText::new("client_id (необязательно)").strong().size(13.5).color(TEXT));
                 ui.add_space(6.0);

@@ -2,10 +2,12 @@ import UIKit
 import WebKit
 
 final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+    static let background = UIColor(white: 10.0 / 255.0, alpha: 1)
     private static let bridgeName = "gnevifyRequest"
     private let webRoot = Bundle.main.resourceURL?.appendingPathComponent("web", isDirectory: true)
     private var webView: WKWebView?
     private var errorLabel: UILabel?
+    private var insetsPageCommitted = false
     private var generation = 0
     private var requests: [UUID: Task<Void, Never>] = [:]
 
@@ -13,7 +15,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .black
+        view.backgroundColor = Self.background
         guard let webRoot,
               FileManager.default.fileExists(atPath: webRoot.appendingPathComponent("index.html").path),
               let scriptURL = Bundle.main.url(forResource: "ShellBridge", withExtension: "js"),
@@ -36,21 +38,42 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         browser.navigationDelegate = self
         browser.uiDelegate = self
         browser.isOpaque = false
-        browser.backgroundColor = .black
-        browser.underPageBackgroundColor = .black
-        browser.scrollView.backgroundColor = .black
+        browser.backgroundColor = Self.background
+        browser.underPageBackgroundColor = Self.background
+        browser.scrollView.backgroundColor = Self.background
         browser.scrollView.contentInsetAdjustmentBehavior = .never
         browser.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(browser)
-        let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            browser.topAnchor.constraint(equalTo: safe.topAnchor),
-            browser.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
-            browser.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
-            browser.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+            browser.topAnchor.constraint(equalTo: view.topAnchor),
+            browser.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            browser.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            browser.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
         webView = browser
         loadEntryPoint()
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        publishSafeAreaInsets()
+    }
+
+    private func publishSafeAreaInsets() {
+        guard insetsPageCommitted, let webView, isBundled(webView.url) else { return }
+        let insets = view.safeAreaInsets
+        // UIKit points match CSS pixels at the bundled page's initial viewport scale.
+        // safeAreaInsets excludes the keyboard; let WebKit handle its visual viewport.
+        webView.evaluateJavaScript("""
+            (() => {
+                const root = document.documentElement;
+                if (!root) return;
+                root.style.setProperty('--native-top', '\(insets.top)px');
+                root.style.setProperty('--native-right', '\(insets.right)px');
+                root.style.setProperty('--native-bottom', '\(insets.bottom)px');
+                root.style.setProperty('--native-left', '\(insets.left)px');
+            })();
+            """, completionHandler: nil)
     }
 
     private func loadEntryPoint() {
@@ -101,8 +124,18 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        insetsPageCommitted = false
         resetRequests()
         errorLabel?.removeFromSuperview()
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        insetsPageCommitted = true
+        publishSafeAreaInsets()
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        publishSafeAreaInsets()
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -152,6 +185,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        insetsPageCommitted = false
         resetRequests()
         loadEntryPoint()
     }

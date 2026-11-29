@@ -210,7 +210,7 @@ async function findTrack(source, searchRaw, engine) {
     if (!key || queryKeys.has(key)) continue;
     queryKeys.add(key);
     const rows = await searchRaw(query);
-    if (!Array.isArray(rows)) throw new Error('SoundCloud: ответ поиска не содержит треков.');
+    if (!Array.isArray(rows)) throw new Error('В ответе каталога нет списка треков.');
     for (const row of rows.slice(0, SEARCH_LIMIT)) {
       const candidate = candidateScore(expected, row, engine);
       if (!candidate) continue;

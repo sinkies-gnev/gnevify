@@ -1,6 +1,6 @@
 # GNEVIFY for iPhone
 
-This Xcode project wraps the shared mobile web app with UIKit and `WKWebView`. It targets iOS 16 or later on iPhone. The shell is bundled with the app; no web hosting or local server is needed. SoundCloud search and streaming still need an internet connection.
+This Xcode project wraps the shared mobile web app with UIKit and `WKWebView`. It targets iOS 16 or later on iPhone. The shell is bundled with the app; no web hosting or local server is needed. Search and streaming still need an internet connection.
 
 ## Build an unsigned IPA on a Mac
 
@@ -31,8 +31,8 @@ The unsigned IPA cannot be installed as-is. With [AltStore Classic and AltServer
 
 ## Wrapper behavior and checks
 
-- Native requests use the shared provider's `window.GnevifyNative.request(id, url)` / `GnevifyReply(id, status, text)` interface. The bridge accepts HTTPS GETs only to `api-v2.soundcloud.com`, `api.soundcloud.com`, or `soundcloud.com`, and checks redirects against the same rules. The web audio element handles media URLs directly. No ATS exceptions or private WebKit settings are enabled. The bundled app runs from `file://`, so it cannot rely on HTTP-origin features such as service workers.
-- The wrapper uses WebKit's persistent data store, enables inline media, configures an audio playback session and declares background audio. The player resolves URLs asynchronously after the initial track selection, so the wrapper does not require another WebKit media gesture. iOS/WebKit still controls background behavior. Playlist prompts and confirmations are shown natively; the shared file input uses the system picker.
+- Native requests use the shared provider's `window.GnevifyNative.request(id, url)` / `GnevifyReply(id, status, text)` interface. The bridge accepts HTTPS GETs only to configured catalog and playlist endpoints, and checks redirects against the same rules. The web audio element handles media URLs directly. No ATS exceptions or private WebKit settings are enabled. The bundled app runs from `file://`, so it cannot rely on HTTP-origin features such as service workers.
+- The wrapper uses WebKit's persistent data store, enables inline media, configures an audio playback session and declares background audio. The player resolves URLs asynchronously after the initial track selection, so the wrapper does not require another WebKit media gesture. iOS/WebKit still controls background behavior. Playlist forms run in the local shell; the shared file input uses the system picker.
 - `python3 -B -m unittest discover -s tests -v` tests package validation, ZIP structure and repeatability using a synthetic fixture, not an installable app. `node tests/test_bridge.cjs` checks the bridge's JavaScript contract and, when present, the shared provider's callback handling.
 - On a real iPhone, verify search and playback (`currentTime` advances), next track, screen lock, lock-screen controls, library and history persistence across relaunch, and playlist import/export. Simulator or desktop tests cannot establish these behaviors or AltStore compatibility.
 
