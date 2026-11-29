@@ -17,6 +17,7 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.MimeTypeMap;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -28,6 +29,7 @@ import android.widget.FrameLayout;
 import android.widget.Toast;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Locale;
@@ -36,6 +38,7 @@ import org.json.JSONObject;
 
 public final class MainActivity extends Activity {
     private static final int PICK_JSON = 101;
+    private static WeakReference<MainActivity> widgetActivity = new WeakReference<>(null);
     private WebView web;
     private SoundCloudBridge bridge;
     private ValueCallback<Uri[]> upload;
@@ -53,6 +56,8 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        widgetActivity = new WeakReference<>(this);
+        NowPlayingWidget.stop(this);
         configureEdgeToEdge();
         int background = Color.rgb(10, 10, 10);
         FrameLayout root = new FrameLayout(this);
@@ -74,6 +79,16 @@ public final class MainActivity extends Activity {
             @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 pageReady = false;
                 appliedInsetScript = null;
+                if (ownsWidget()) NowPlayingWidget.stop(MainActivity.this);
+            }
+            @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                disposeWebView();
+                if (ownsWidget()) {
+                    widgetActivity.clear();
+                    NowPlayingWidget.stop(MainActivity.this);
+                }
+                finish();
+                return true;
             }
             @Override public void onPageCommitVisible(WebView view, String url) {
                 pageReady = WrapperPolicy.assetPath(url) != null;
@@ -129,9 +144,36 @@ public final class MainActivity extends Activity {
                     jsString(id) + "," + status + "," + jsString(text) + ");", null);
         }));
         web.addJavascriptInterface(bridge, "GnevifyNative");
+        WebView widgetView = web;
+        web.addJavascriptInterface(new WidgetBridge(widgetState -> runOnUiThread(() -> {
+            if (web == widgetView && ownsWidget() && isWidgetEntry()) {
+                NowPlayingWidget.publish(this, widgetState);
+            }
+        })), "GnevifyWidget");
         setContentView(root);
         root.requestApplyInsets();
         if (state == null || web.restoreState(state) == null) web.loadUrl(WrapperPolicy.ENTRY);
+    }
+
+    private boolean ownsWidget() {
+        return widgetActivity.get() == this;
+    }
+
+    private boolean isWidgetEntry() {
+        return web != null && "index.html".equals(WrapperPolicy.assetPath(web.getUrl()));
+    }
+
+    static boolean dispatchWidgetCommand(WidgetState.Command command, Runnable unavailable) {
+        MainActivity activity = widgetActivity.get();
+        if (activity == null || activity.isFinishing() || !activity.pageReady || !activity.isWidgetEntry()) {
+            return false;
+        }
+        String script = "(() => { if (typeof window.GnevifyWidgetCommand !== 'function') return false; "
+                + "return window.GnevifyWidgetCommand(" + jsString(command.wire) + ") === true; })();";
+        activity.web.evaluateJavascript(script, result -> {
+            if (!"true".equals(result)) unavailable.run();
+        });
+        return true;
     }
 
     @SuppressWarnings("deprecation")
@@ -285,12 +327,19 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy() {
         if (upload != null) { upload.onReceiveValue(null); upload = null; }
         if (bridge != null) bridge.close();
-        if (web != null) {
-            WebView view = web;
-            web = null;
-            view.removeJavascriptInterface("GnevifyNative");
-            view.destroy();
+        disposeWebView();
+        if (ownsWidget()) {
+            widgetActivity.clear();
+            NowPlayingWidget.stop(this);
         }
         super.onDestroy();
+    }
+
+    private void disposeWebView() {
+        if (web == null) return;
+        WebView view = web;
+        web = null;
+        if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
+        view.destroy();
     }
 }

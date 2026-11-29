@@ -1,0 +1,8 @@
+#include "../GNEVIFY/Shared.xcconfig"
+APPLICATION_EXTENSION_API_ONLY = YES
+GENERATE_INFOPLIST_FILE = NO
+INFOPLIST_FILE = GNEVIFYWidget/Info.plist
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks @executable_path/../../Frameworks
+PRODUCT_BUNDLE_IDENTIFIER = $(GNEVIFY_BUNDLE_IDENTIFIER).widget
+PRODUCT_NAME = GNEVIFYWidget
+SKIP_INSTALL = YES

@@ -7,7 +7,7 @@ function get(url){
  if(w.GnevifyNative?.request)return new Promise((resolve,reject)=>{const id=String(++seq);const done=(status,value)=>{if(!requests.delete(id))return;clearTimeout(timer);if(status>=200&&status<300)resolve(value);else reject(new HttpError(status));};const timer=setTimeout(()=>done(0),16000);requests.set(id,done);try{w.GnevifyNative.request(id,url);}catch{done(0);}});
  return fetch(url,{signal:AbortSignal.timeout(15000)}).then(r=>{if(!r.ok)throw new HttpError(r.status);return r.text();});
 }
-const base='https://api-v2.soundcloud.com';const client=()=>{const id=w.GnevifyPublicClient?.trim();if(!id)throw new Error('Для сборки из исходников укажи идентификатор клиента в web/provider.js');return id;};
+const base='https://api-v2.soundcloud.com';const client=()=>w.GnevifyPublicClient;
 async function api(path,params={},origin=base){const url=new URL(path,origin);url.searchParams.set('client_id',client());for(const [k,v] of Object.entries(params))if(v!==undefined&&v!=='')url.searchParams.set(k,v);return JSON.parse(await get(url.href));}
 const tracks=data=>(data?.collection||[]).map(E.parse).filter(Boolean);
 const track=async id=>E.parse(await api(`/tracks/${id}`));

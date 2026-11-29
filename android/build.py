@@ -40,13 +40,16 @@ def main():
     env.update(TEMP=str(temp), TMP=str(temp))
     work = cache / 'work'
     java_src = ROOT / 'app/src/main/java'
-    policy_test = ROOT / 'tests/com/gnevify/app/WrapperPolicyTest.java'
     if not args.verify_only:
         classes = work / 'host-tests'
         classes.mkdir(parents=True, exist_ok=True)
+        pkg = 'com/gnevify/app'
+        tests = ROOT / 'tests' / pkg
         run(javac, '--release', '8', '-encoding', 'UTF-8', '-Xlint:-options', '-d', classes,
-            java_src / 'com/gnevify/app/WrapperPolicy.java', policy_test, env=env)
-        run(java, '-cp', classes, 'com.gnevify.app.WrapperPolicyTest', env=env)
+            java_src / pkg / 'WrapperPolicy.java', java_src / pkg / 'WidgetState.java',
+            tests / 'WrapperPolicyTest.java', tests / 'WidgetStateTest.java', env=env)
+        for test in ('WrapperPolicyTest', 'WidgetStateTest'):
+            run(java, '-cp', classes, 'com.gnevify.app.' + test, env=env)
         if args.tests_only:
             return
     if not (android_jar.is_file() and signer.is_file()):
@@ -75,9 +78,13 @@ def main():
         zipalign = build_tools / 'zipalign.exe'
         src = ROOT / 'app/src/main'
         run(aapt2, 'compile', '--dir', src / 'res', '-o', resources, env=env)
-        run(aapt2, 'link', '-o', resources_apk, '-I', android_jar, '--manifest', src / 'AndroidManifest.xml', resources, env=env)
+        generated_src = build / 'generated'
+        generated_src.mkdir()
+        run(aapt2, 'link', '-o', resources_apk, '-I', android_jar, '--manifest', src / 'AndroidManifest.xml',
+            '--java', generated_src, resources, env=env)
         run(javac, '-encoding', 'UTF-8', '-source', '8', '-target', '8', '-Xlint:-options',
-            '-bootclasspath', os.pathsep.join(map(str, (build_tools / 'core-lambda-stubs.jar', android_jar))), '-d', classes, *sorted(java_src.rglob('*.java')), env=env)
+            '-bootclasspath', os.pathsep.join(map(str, (build_tools / 'core-lambda-stubs.jar', android_jar))),
+            '-d', classes, *sorted(java_src.rglob('*.java')), *sorted(generated_src.rglob('*.java')), env=env)
         run(java, '-cp', build_tools / 'lib/d8.jar', 'com.android.tools.r8.D8', '--release', '--min-api', '23',
             '--lib', android_jar, '--output', build, *sorted(classes.rglob('*.class')), env=env)
         with zipfile.ZipFile(resources_apk, 'a', compression=zipfile.ZIP_DEFLATED) as bundle:

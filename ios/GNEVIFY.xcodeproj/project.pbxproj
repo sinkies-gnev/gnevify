@@ -11,7 +11,31 @@
         A00000000000000000000104 /* ShellBridge.js in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000204; };
         A00000000000000000000106 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000206; };
         A00000000000000000000107 /* web in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000207; };
+        A00000000000000000000108 /* WidgetState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000020A; };
+        A00000000000000000000109 /* WidgetState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000020A; };
+        A0000000000000000000010A /* GNEVIFYWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000020D; };
+        A0000000000000000000010B /* GNEVIFYWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = A00000000000000000000210; settings = {ATTRIBUTES = (RemoveHeadersOnCopy,); }; };
 /* End PBXBuildFile section */
+/* Begin PBXContainerItemProxy section */
+        A00000000000000000000901 = {
+            isa = PBXContainerItemProxy;
+            containerPortal = A00000000000000000000601;
+            proxyType = 1;
+            remoteGlobalIDString = A00000000000000000000402;
+            remoteInfo = GNEVIFYWidget;
+        };
+/* End PBXContainerItemProxy section */
+/* Begin PBXCopyFilesBuildPhase section */
+        A00000000000000000000504 /* Embed App Extensions */ = {
+            isa = PBXCopyFilesBuildPhase;
+            buildActionMask = 2147483647;
+            dstPath = "";
+            dstSubfolderSpec = 13;
+            files = (A0000000000000000000010B,);
+            name = "Embed App Extensions";
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+/* End PBXCopyFilesBuildPhase section */
 /* Begin PBXFileReference section */
         A00000000000000000000201 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
         A00000000000000000000202 /* WebViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewController.swift; sourceTree = "<group>"; };
@@ -22,24 +46,38 @@
         A00000000000000000000207 /* web */ = {isa = PBXFileReference; lastKnownFileType = folder; path = web; sourceTree = "<group>"; };
         A00000000000000000000208 /* GNEVIFY.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GNEVIFY.app; sourceTree = BUILT_PRODUCTS_DIR; };
         A00000000000000000000209 /* App.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = App.xcconfig; sourceTree = "<group>"; };
+        A0000000000000000000020A /* WidgetState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetState.swift; sourceTree = "<group>"; };
+        A0000000000000000000020B /* WidgetAppGroup.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = WidgetAppGroup.entitlements; sourceTree = "<group>"; };
+        A0000000000000000000020C /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Shared.xcconfig; sourceTree = "<group>"; };
+        A0000000000000000000020D /* GNEVIFYWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GNEVIFYWidget.swift; sourceTree = "<group>"; };
+        A0000000000000000000020E /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+        A0000000000000000000020F /* Widget.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Widget.xcconfig; sourceTree = "<group>"; };
+        A00000000000000000000210 /* GNEVIFYWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GNEVIFYWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 /* Begin PBXGroup section */
         A00000000000000000000301 = {
             isa = PBXGroup;
-            children = (A00000000000000000000302, A00000000000000000000207, A00000000000000000000303,);
+            children = (A00000000000000000000302, A00000000000000000000304, A00000000000000000000207, A00000000000000000000303,);
             sourceTree = "<group>";
         };
         A00000000000000000000302 /* GNEVIFY */ = {
             isa = PBXGroup;
             children = (A00000000000000000000201, A00000000000000000000202, A00000000000000000000203,
-                        A00000000000000000000204, A00000000000000000000205, A00000000000000000000206, A00000000000000000000209,);
+                        A00000000000000000000204, A00000000000000000000205, A00000000000000000000206, A00000000000000000000209,
+                        A0000000000000000000020A, A0000000000000000000020B, A0000000000000000000020C,);
             path = GNEVIFY;
             sourceTree = "<group>";
         };
         A00000000000000000000303 /* Products */ = {
             isa = PBXGroup;
-            children = (A00000000000000000000208,);
+            children = (A00000000000000000000208, A00000000000000000000210,);
             name = Products;
+            sourceTree = "<group>";
+        };
+        A00000000000000000000304 /* GNEVIFYWidget */ = {
+            isa = PBXGroup;
+            children = (A0000000000000000000020D, A0000000000000000000020E, A0000000000000000000020F,);
+            path = GNEVIFYWidget;
             sourceTree = "<group>";
         };
 /* End PBXGroup section */
@@ -47,25 +85,48 @@
         A00000000000000000000401 /* GNEVIFY */ = {
             isa = PBXNativeTarget;
             buildConfigurationList = A00000000000000000000702;
-            buildPhases = (A00000000000000000000501, A00000000000000000000502, A00000000000000000000503,);
+            buildPhases = (A00000000000000000000501, A00000000000000000000502, A00000000000000000000503, A00000000000000000000504,);
             buildRules = ();
-            dependencies = ();
+            dependencies = (A00000000000000000000902,);
             name = GNEVIFY;
             productName = GNEVIFY;
             productReference = A00000000000000000000208;
             productType = "com.apple.product-type.application";
+        };
+        A00000000000000000000402 /* GNEVIFYWidget */ = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = A00000000000000000000703;
+            buildPhases = (A00000000000000000000505, A00000000000000000000506, A00000000000000000000507,);
+            buildRules = ();
+            dependencies = ();
+            name = GNEVIFYWidget;
+            productName = GNEVIFYWidget;
+            productReference = A00000000000000000000210;
+            productType = "com.apple.product-type.app-extension";
         };
 /* End PBXNativeTarget section */
 /* Begin PBXSourcesBuildPhase section */
         A00000000000000000000501 = {
             isa = PBXSourcesBuildPhase;
             buildActionMask = 2147483647;
-            files = (A00000000000000000000101, A00000000000000000000102, A00000000000000000000103,);
+            files = (A00000000000000000000101, A00000000000000000000102, A00000000000000000000103, A00000000000000000000108,);
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        A00000000000000000000505 = {
+            isa = PBXSourcesBuildPhase;
+            buildActionMask = 2147483647;
+            files = (A00000000000000000000109, A0000000000000000000010A,);
             runOnlyForDeploymentPostprocessing = 0;
         };
 /* End PBXSourcesBuildPhase section */
 /* Begin PBXFrameworksBuildPhase section */
         A00000000000000000000502 = {
+            isa = PBXFrameworksBuildPhase;
+            buildActionMask = 2147483647;
+            files = ();
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        A00000000000000000000506 = {
             isa = PBXFrameworksBuildPhase;
             buildActionMask = 2147483647;
             files = ();
@@ -79,14 +140,30 @@
             files = (A00000000000000000000104, A00000000000000000000106, A00000000000000000000107,);
             runOnlyForDeploymentPostprocessing = 0;
         };
+        A00000000000000000000507 = {
+            isa = PBXResourcesBuildPhase;
+            buildActionMask = 2147483647;
+            files = ();
+            runOnlyForDeploymentPostprocessing = 0;
+        };
 /* End PBXResourcesBuildPhase section */
+/* Begin PBXTargetDependency section */
+        A00000000000000000000902 = {
+            isa = PBXTargetDependency;
+            target = A00000000000000000000402;
+            targetProxy = A00000000000000000000901;
+        };
+/* End PBXTargetDependency section */
 /* Begin PBXProject section */
         A00000000000000000000601 /* Project object */ = {
             isa = PBXProject;
             attributes = {
                 LastSwiftUpdateCheck = 1500;
                 LastUpgradeCheck = 1500;
-                TargetAttributes = { A00000000000000000000401 = { CreatedOnToolsVersion = 15.0; }; };
+                TargetAttributes = {
+                    A00000000000000000000401 = { CreatedOnToolsVersion = 15.0; SystemCapabilities = { com.apple.ApplicationGroups.iOS = { enabled = 1; }; }; };
+                    A00000000000000000000402 = { CreatedOnToolsVersion = 15.0; SystemCapabilities = { com.apple.ApplicationGroups.iOS = { enabled = 1; }; }; };
+                };
             };
             buildConfigurationList = A00000000000000000000701;
             compatibilityVersion = "Xcode 14.0";
@@ -97,7 +174,7 @@
             productRefGroup = A00000000000000000000303;
             projectDirPath = "";
             projectRoot = "";
-            targets = (A00000000000000000000401,);
+            targets = (A00000000000000000000401, A00000000000000000000402,);
         };
 /* End PBXProject section */
 /* Begin XCConfigurationList section */
@@ -110,6 +187,12 @@
         A00000000000000000000702 = {
             isa = XCConfigurationList;
             buildConfigurations = (A00000000000000000000803, A00000000000000000000804,);
+            defaultConfigurationIsVisible = 0;
+            defaultConfigurationName = Release;
+        };
+        A00000000000000000000703 = {
+            isa = XCConfigurationList;
+            buildConfigurations = (A00000000000000000000805, A00000000000000000000806,);
             defaultConfigurationIsVisible = 0;
             defaultConfigurationName = Release;
         };
@@ -149,6 +232,18 @@
         A00000000000000000000804 /* Release */ = {
             isa = XCBuildConfiguration;
             baseConfigurationReference = A00000000000000000000209;
+            buildSettings = {};
+            name = Release;
+        };
+        A00000000000000000000805 /* Debug */ = {
+            isa = XCBuildConfiguration;
+            baseConfigurationReference = A0000000000000000000020F;
+            buildSettings = {};
+            name = Debug;
+        };
+        A00000000000000000000806 /* Release */ = {
+            isa = XCBuildConfiguration;
+            baseConfigurationReference = A0000000000000000000020F;
             buildSettings = {};
             name = Release;
         };

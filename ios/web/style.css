@@ -243,3 +243,9 @@ dialog::backdrop { background:#000b; }
 @media (max-width:370px) { .row-end { display:none; } .track-row { grid-template-columns:minmax(0,1fr) 44px 44px; } .bottom-nav button { font-size:11px; } }
 @media (min-width:680px) { .player { margin-inline:auto; } .bottom-nav { width:min(100%,650px); margin-inline:auto; } }
 @media (prefers-reduced-motion:reduce) { *, *::before,*::after { animation:none !important; transition:none !important; } }
+
+.setting-toggle { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px 12px; align-items:center; }
+.setting-toggle .setting-label { display:block; }
+.setting-hint { display:block; margin-top:3px; color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
+.setting-toggle > .status { grid-column:1 / -1; margin:0; }
+#crossfade-row .status { margin-top:4px; }

@@ -27,5 +27,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = WebViewController()
         self.window = window
         window.makeKeyAndVisible()
+        self.scene(scene, openURLContexts: options.urlContexts)
+    }
+
+    func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        guard URLContexts.contains(where: { $0.url == WidgetState.openURL }) else { return }
+        (window?.rootViewController as? WebViewController)?.openPlayer()
     }
 }

@@ -1,9 +1,13 @@
 import UIKit
 import WebKit
+import WidgetKit
 
 final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     static let background = UIColor(white: 10.0 / 255.0, alpha: 1)
     private static let bridgeName = "gnevifyRequest"
+    private static let widgetBridgeName = "gnevifyWidget"
+    private var pageReady = false
+    private var pendingPlayerOpen = false
     private let webRoot = Bundle.main.resourceURL?.appendingPathComponent("web", isDirectory: true)
     private var webView: WKWebView?
     private var errorLabel: UILabel?
@@ -32,7 +36,9 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         configuration.userContentController.addUserScript(
             WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true)
         )
-        configuration.userContentController.add(BridgeHandler(owner: self), name: Self.bridgeName)
+        let handler = BridgeHandler(owner: self)
+        configuration.userContentController.add(handler, name: Self.bridgeName)
+        configuration.userContentController.add(handler, name: Self.widgetBridgeName)
 
         let browser = WKWebView(frame: .zero, configuration: configuration)
         browser.navigationDelegate = self
@@ -76,8 +82,32 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             """, completionHandler: nil)
     }
 
+    func openPlayer() {
+        pendingPlayerOpen = true
+        openPlayerIfReady()
+    }
+
+    private func openPlayerIfReady() {
+        guard pendingPlayerOpen, pageReady, let webView, isBundled(webView.url) else { return }
+        pendingPlayerOpen = false
+        webView.evaluateJavaScript("window.GnevifyWidget.openPlayer();", completionHandler: nil)
+    }
+
+    private func updateWidget(_ json: String) {
+        guard let file = WidgetState.sharedFile else { return }
+        do {
+            if try WidgetState.update(json, at: file) {
+                WidgetCenter.shared.reloadTimelines(ofKind: WidgetState.kind)
+            }
+        } catch {
+            NSLog("GNEVIFY could not write widget state: %@", error.localizedDescription)
+        }
+    }
+
     private func loadEntryPoint() {
         guard let webRoot, let webView else { return }
+        // A freshly loaded player has no queue, including after a WebKit crash.
+        updateWidget(#"{"title":null,"artist":"","playing":false}"#)
         webView.loadFileURL(webRoot.appendingPathComponent("index.html"), allowingReadAccessTo: webRoot)
     }
 
@@ -124,6 +154,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        pageReady = false
         insetsPageCommitted = false
         resetRequests()
         errorLabel?.removeFromSuperview()
@@ -136,6 +167,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         publishSafeAreaInsets()
+        pageReady = true
+        openPlayerIfReady()
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -185,6 +218,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        pageReady = false
         insetsPageCommitted = false
         resetRequests()
         loadEntryPoint()
@@ -197,8 +231,13 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     fileprivate func handle(_ message: WKScriptMessage) {
-        guard message.name == Self.bridgeName, message.webView === webView,
-              message.frameInfo.isMainFrame, isBundled(message.frameInfo.request.url),
+        guard message.webView === webView, message.frameInfo.isMainFrame,
+              isBundled(message.frameInfo.request.url) else { return }
+        if message.name == Self.widgetBridgeName {
+            if let json = message.body as? String { updateWidget(json) }
+            return
+        }
+        guard message.name == Self.bridgeName,
               let body = message.body as? [String: Any], let id = body["id"],
               (id is NSNumber || id is String) else { return }
         guard let value = body["url"] as? String, let url = URL(string: value),

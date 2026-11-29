@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const read=name=>fs.readFileSync(`${__dirname}/../web/${name}`,'utf8');
 const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
 
-function player({enabled=false,seconds=0,eq=false,ua='Chrome/130',volumeWorks=true,hls=false}={}){
+function player({enabled=false,seconds=0,eq=false,normalize=false,pcm=true,audioAPI=true,ua='Chrome/130',volumeWorks=true,hls=false}={}){
  const fixtures=[1,2,3].map(id=>({id,title:`Track ${id}`,artist:'Fixture',duration:30}));
  class Element {
   constructor(id){this.id=id;this.htmlFor={};this.listeners={};this.dataset={};this.children=[];this.attrs={};this.style={setProperty(){}};this.classList={toggle(){}};this.parentElement=this;this.value=id==='volume'?'1':'0';this.paused=true;this.currentTime=0;this.duration=30;this.readyState=0;this._volume=1;}
@@ -27,19 +27,22 @@ function player({enabled=false,seconds=0,eq=false,ua='Chrome/130',volumeWorks=tr
   play(){this.playCalls=(this.playCalls||0)+1;if(this.playError)return Promise.reject(this.playError);this.paused=false;this.emit('playing');return Promise.resolve();}
  }
  const elements=new Map();const el=id=>{if(!elements.has(id))elements.set(id,new Element(id));return elements.get(id);};
- const stores=new Map(Object.entries({'gnevify.mix':enabled,'gnevify.crossfade':seconds,'gnevify.equalizer':{enabled:eq}}).map(([k,v])=>[k,JSON.stringify(v)]));
- const timers=new Map(),actions={},requests=[];let serial=0,held;
+ const stores=new Map(Object.entries({'gnevify.mix':enabled,'gnevify.normalize':normalize,'gnevify.crossfade':seconds,'gnevify.equalizer':{enabled:eq}}).map(([k,v])=>[k,JSON.stringify(v)]));
+ const timers=new Map(),actions={},requests=[],snapshots=[],graphs=[];let serial=0,held;
  const info=id=>({url:`/tone${id}.wav`,hls});
  const context={document:{getElementById:el,querySelectorAll:()=>[],createElement:()=>new Element(''),createElementNS:()=>new Element(''),body:el('body')},navigator:{userAgent:ua,mediaSession:{setActionHandler:(name,fn)=>actions[name]=fn}},localStorage:{getItem:k=>stores.get(k)??null,setItem:(k,v)=>stores.set(k,v)},setTimeout:()=>0,clearTimeout(){},setInterval:fn=>{timers.set(++serial,fn);return serial;},clearInterval:id=>timers.delete(id),Float32Array};
  context.window=context;
+ context.GnevifyWidget={update:json=>snapshots.push(JSON.parse(json))};
  context.GnevifyProvider={search:async()=>fixtures,stream(t){requests.push(t.id);return held?.id===t.id?held.wait:Promise.resolve(info(t.id));},groups:async()=>[]};
- context.AudioContext=class {
-  constructor(){this.state='running';}
-  createAnalyser(){return {fftSize:8,connect(){},getFloatTimeDomainData:data=>data.fill(.2)};}
-  createMediaElementSource(){return {connect(){}};}
+ if(audioAPI)context.AudioContext=class {
+  constructor(){this.state='running';this.sampleRate=48000;this.currentTime=0;this.destination={};}
+  createAnalyser(){return {fftSize:8,connect(){},getFloatTimeDomainData:data=>data.fill(pcm?.2:0)};}
+  createMediaElementSource(media){return {connect(){},media};}
+  createGain(){const n={connect(){},gain:{value:1,setTargetAtTime(value){this.value=value;}}};graphs.push(n);return n;}
+  createScriptProcessor(){return {connect(){},disconnect(){}};}
  };
- for(const name of ['engine.js','equalizer.js','app.js']){vm.runInNewContext(read(name),context,{filename:name});if(name==='equalizer.js'){const eq=context.GnevifyEQ;context.GnevifyEQ={...eq,createChain:()=>({apply(){}})};}}
- return {el,stores,actions,requests,hold(id){let resolve;const wait=new Promise(r=>resolve=r);held={id,wait};return ()=>{held=null;resolve(info(id));};},
+ for(const name of ['engine.js','equalizer.js','loudness.js','app.js']){vm.runInNewContext(read(name),context,{filename:name});if(name==='equalizer.js'){const eq=context.GnevifyEQ;context.GnevifyEQ={...eq,createChain:()=>({apply(){}})};}}
+ return {el,stores,actions,requests,snapshots,context,graphs,hold(id){let resolve;const wait=new Promise(r=>resolve=r);held={id,wait};return ()=>{held=null;resolve(info(id));};},
  async start(index=0){el('search-input').value='tone';el('search-form').listeners.submit[0]({preventDefault(){}});await flush();el('search-results').children[0].children[index].children[0].emit('click');await flush();},
  async at(media,time){media.currentTime=time;media.emit('timeupdate');for(const fn of [...timers.values()])fn();await flush();},tick:async()=>{for(const fn of [...timers.values()])fn();await flush();},
  async end(media){media.currentTime=30;media.ended=true;media.paused=true;media.emit('ended');await flush();}};
@@ -89,7 +92,7 @@ test('crossfade without Mix honors the slider and preserves queue order',async()
  b.currentTime=2.5;await p.at(a,27.5);assert.equal(a.volume,.5);assert.equal(b.volume,.5);
 });
 test('unsupported host or volume implementation leaves ordinary playback intact',async()=>{
- for(const opts of [{ua:'iPhone Safari'},{volumeWorks:false}]){
+ for(const opts of [{ua:'iPhone Safari',audioAPI:false},{volumeWorks:false,audioAPI:false}]){
   const p=player({enabled:true,seconds:8,...opts});await p.start();const a=p.el('audio');
   assert.equal(p.el('wave-mix').disabled,true);assert.equal(p.el('wave-mix').getAttribute('aria-pressed'),'false');
   await p.at(a,29.5);assert.deepEqual(p.requests,[1]);await p.end(a);assert.equal(a.src,'/tone2.wav');
@@ -100,11 +103,56 @@ test('enabling EQ mid-overlap cancels it and routes foreground through its separ
  await p.at(a,22);await p.at(a,29);p.el('eq-enabled').checked=true;p.el('eq-enabled').onchange();await flush();
  const eq=p.el('audio-eq');assert.equal(eq.src,'/tone1.wav');assert.equal(b.src,null);assert.ok(a.paused);
  eq.emit('loadedmetadata');assert.equal(eq.currentTime,29);
- await p.at(eq,29.5);assert.deepEqual(p.requests,[1,2]);await p.end(eq);assert.equal(eq.src,'/tone2.wav');
+ await p.at(eq,29.5);assert.deepEqual(p.requests,[1,2,2]);
+ assert.equal(p.el('audio-eq-mix').src,'/tone2.wav');
+ await p.end(eq);assert.equal(eq.src,'/tone2.wav');
 });
 test('Mix toggle persists and can cancel an active transition without a skip',async()=>{
  const p=player();await p.start();const a=p.el('audio'),b=p.el('audio-mix');
  p.el('wave-mix').emit('click');assert.equal(p.stores.get('gnevify.mix'),'true');
  await p.at(a,22);await p.at(a,29);assert.equal(b.paused,false);
  p.el('wave-mix').emit('click');assert.equal(p.stores.get('gnevify.mix'),'false');assert.equal(b.src,null);assert.equal(a.paused,false);assert.equal(p.el('track-title').textContent,'Track 1');
+});
+
+test('widget receives playback changes and delegates its controls to the current queue',async()=>{
+ const p=player();assert.deepEqual(p.snapshots,[{title:'',artist:'',playing:false,art:''}]);
+ await p.start();assert.deepEqual(p.snapshots.at(-1),{title:'Track 1',artist:'Fixture',playing:true,art:''});
+ const command=p.context.GnevifyWidgetCommand;
+ assert.equal(command('unexpected'),false);assert.equal(command('toggle'),true);
+ assert.equal(p.snapshots.at(-1).playing,false);
+ assert.equal(command('next'),true);await flush();
+ assert.equal(p.snapshots.at(-1).title,'Track 2');assert.equal(p.snapshots.at(-1).playing,true);
+ const n=p.snapshots.length;await p.at(p.el('audio'),2);assert.equal(p.snapshots.length,n);
+});
+
+test('EQ keeps crossfade active on two independent processed decks',async()=>{
+ const p=player({seconds:5,eq:true});await p.start();const a=p.el('audio-eq'),b=p.el('audio-eq-mix');
+ await p.at(a,20);assert.equal(b.src,'/tone2.wav');await p.at(a,25);
+ assert.equal(b.paused,false);assert.equal(b.volume,1);
+ b.currentTime=2.5;await p.at(a,27.5);
+ assert.equal(p.graphs[0].gain.value,.5);assert.equal(p.graphs[1].gain.value,.5);
+ await p.end(a);assert.equal(p.el('track-title').textContent,'Track 2');assert.equal(p.graphs[1].gain.value,1);
+});
+test('normalization can activate its processing route with EQ disabled',async()=>{
+ const p=player();await p.start();const a=p.el('audio'),b=p.el('audio-eq');
+ await p.at(a,8);p.el('normalize-enabled').checked=true;p.el('normalize-enabled').emit('change');await flush();
+ assert.equal(p.stores.get('gnevify.normalize'),'true');assert.equal(b.src,'/tone1.wav');
+ b.emit('loadedmetadata');assert.equal(b.currentTime,8);assert.ok(a.paused);
+ assert.equal(p.el('normalize-status').textContent,'Измеряем громкость трека…');
+});
+
+test('WebKit crossfade uses verified PCM and graph gains when element volume is ignored',async()=>{
+ const p=player({seconds:5,ua:'iPhone Safari',volumeWorks:false});await p.start();
+ const a=p.el('audio-eq'),b=p.el('audio-eq-mix');
+ await p.at(a,20);assert.equal(b.src,'/tone2.wav');await p.at(a,25);
+ b.currentTime=2.5;await p.at(a,27.5);
+ assert.equal(a.volume,1);assert.equal(b.volume,1);
+ assert.equal(p.graphs[0].gain.value,.5);assert.equal(p.graphs[1].gain.value,.5);
+});
+test('silent WebKit graph returns to the dry route at the current position',async()=>{
+ const p=player({seconds:5,ua:'iPhone Safari',volumeWorks:false,pcm:false});await p.start();
+ const a=p.el('audio-eq'),dry=p.el('audio');
+ for(let n=1;n<=4;n++)await p.at(a,n);
+ assert.equal(dry.src,'/tone1.wav');dry.emit('loadedmetadata');assert.equal(dry.currentTime,4);
+ assert.equal(p.el('crossfade-hint').textContent,'Для этого потока переход недоступен');
 });

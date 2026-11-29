@@ -1,0 +1,22 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(path.join(__dirname, '../GNEVIFY/ShellBridge.js'), 'utf8');
+const snapshots = [];
+let opened = 0;
+const document = { getElementById: id => id === 'player-open' ? { click: () => ++opened } : null };
+const window = { webkit: { messageHandlers: { gnevifyWidget: { postMessage: body => snapshots.push(body) } } } };
+vm.runInNewContext(source, { window, document });
+const track = JSON.stringify({ title: 'Track', artist: 'Artist', playing: true, art: null });
+const clear = JSON.stringify({ title: null, artist: '', playing: false, art: null });
+window.GnevifyWidget.update(track);
+window.GnevifyWidget.update(clear);
+window.GnevifyWidget.update({ title: 'Not a JSON string' });
+assert.deepEqual(snapshots, [track, clear]);
+delete window.webkit.messageHandlers.gnevifyWidget;
+assert.doesNotThrow(() => window.GnevifyWidget.update(track));
+window.GnevifyWidget.openPlayer();
+assert.equal(opened, 1);
+console.log('Widget bridge forwards JSON snapshots and opens the existing player.');
