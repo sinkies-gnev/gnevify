@@ -46,7 +46,7 @@ jobs:
           app="$mount_dir/GNEVIFY.app"
           test "$(readlink "$mount_dir/Applications")" = /Applications
           codesign --verify --strict "$app"
-          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/GNEVIFY"
+          lipo "$app/Contents/MacOS/GNEVIFY" -verify_arch arm64 x86_64
           python3 - "$app/Contents/MacOS/GNEVIFY" <<'PY'
           import subprocess
           import sys

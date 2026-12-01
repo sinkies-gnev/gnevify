@@ -80,7 +80,7 @@ def build(output, web_source, request_source, icon_source):
             binaries.append(binary)
         run("lipo", "-create", *binaries, "-output", executable)
         executable.chmod(0o755)
-        run("lipo", "-verify_arch", *ARCHITECTURES, executable)
+        run("lipo", executable, "-verify_arch", *ARCHITECTURES)
         run("codesign", "--force", "--sign", "-", app)
         run("codesign", "--verify", "--strict", app)
         (stage / "Applications").symlink_to("/Applications", target_is_directory=True)
