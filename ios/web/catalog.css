@@ -1,0 +1,7 @@
+/* Shared catalog screens, independent of the platform's player chrome. */
+#search-modes { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+#search-modes [aria-pressed="true"] { background:var(--accent,#eee); color:#101010; }
+.artist-link { align-self:start; max-width:100%; min-height:44px; text-align:left; color:var(--muted,#a5a5a5); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.artist-link:not(:disabled) { text-decoration:underline; text-underline-offset:3px; }
+.collection-mark { position:relative; overflow:hidden; }
+.collection-mark > img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }

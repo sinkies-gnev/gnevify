@@ -15,6 +15,8 @@ struct Document {
     format: String,
     version: u32,
     name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    artwork: Option<String>,
     tracks: Vec<PublicTrack>,
 }
 
@@ -23,6 +25,8 @@ struct PublicTrack {
     id: i64,
     artist: String,
     title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    artwork: Option<String>,
     duration: u32,
 }
 
@@ -31,10 +35,12 @@ pub fn write(path: &Path, playlist: &Playlist) -> Result<(), String> {
         format: FORMAT.to_owned(),
         version: 1,
         name: playlist.name.clone(),
+        artwork: playlist.artwork.as_deref().and_then(crate::artwork::public_url),
         tracks: playlist.tracks.iter().map(|track| PublicTrack {
             id: track.id,
             artist: track.artist.clone(),
             title: track.title.clone(),
+            artwork: track.artwork.as_deref().and_then(crate::artwork::public_url),
             duration: track.duration,
         }).collect(),
     };
@@ -64,12 +70,12 @@ fn decode(bytes: &[u8]) -> Result<Playlist, String> {
         if seen.insert(track.id) {
             tracks.push(Track {
                 source: Source::Sc, id: track.id, owner_id: 0,
-                artist: track.artist, title: track.title, duration: track.duration,
+                artist: track.artist, title: track.title, duration: track.duration, artwork: track.artwork.as_deref().and_then(crate::artwork::public_url),
                 url: String::new(), sc: None,
             });
         }
     }
-    Ok(Playlist { id: 0, name, tracks })
+    Ok(Playlist { id: 0, name, artwork: doc.artwork.as_deref().and_then(crate::artwork::public_url), tracks })
 }
 
 #[cfg(test)]
@@ -84,6 +90,9 @@ mod tests {
             {"id":1,"artist":"B","title":"Two","duration":90},
             {"id":3,"artist":"A","title":"One","duration":60}]}"#;
         let mut original = decode(data).unwrap();
+        original.artwork = Some("https://i1.sndcdn.com/playlist-t300x300.jpg".into());
+        original.tracks[0].artwork = Some("https://i1.sndcdn.com/track-t300x300.jpg".into());
+        original.tracks[1].artwork = Some("https://other.example/not-public.jpg".into());
         original.tracks[0].url = "test-stream".into();
         original.tracks[0].sc = Some(crate::track::ScMeta { transcoding_url: "test-stream".into(), progressive: false, track_authorization: Some("test-auth".into()), client_id: "test-client".into() });
         write(&path, &original).unwrap();
@@ -91,6 +100,9 @@ mod tests {
         let imported = read(&path).unwrap();
         std::fs::remove_file(path).unwrap();
         assert_eq!(imported.name, "Test");
+        assert_eq!(imported.artwork, original.artwork);
+        assert_eq!(imported.tracks[0].artwork, original.tracks[0].artwork);
+        assert!(imported.tracks[1].artwork.is_none());
         assert_eq!(imported.tracks.iter().map(|t| t.id).collect::<Vec<_>>(), [3,1]);
         assert!(!output.contains("test-stream") && !output.contains("test-auth") && !output.contains("test-client"));
         assert!(imported.tracks.iter().all(|t| t.sc.is_none()));

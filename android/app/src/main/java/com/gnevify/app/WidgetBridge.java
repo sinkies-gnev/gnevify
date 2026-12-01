@@ -12,10 +12,14 @@ final class WidgetBridge {
     }
 
     private final Listener listener;
+    private final Runnable timelineChanged;
 
-    WidgetBridge(Listener listener) {
+    WidgetBridge(Listener listener, Runnable timelineChanged) {
         this.listener = listener;
+        this.timelineChanged = timelineChanged;
     }
+
+    @JavascriptInterface public void refreshTimeline() { timelineChanged.run(); }
 
     @JavascriptInterface public void update(String json) {
         if (json == null || json.length() > MAX_PAYLOAD_LENGTH) return;

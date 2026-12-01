@@ -81,7 +81,7 @@ def main():
         generated_src = build / 'generated'
         generated_src.mkdir()
         run(aapt2, 'link', '-o', resources_apk, '-I', android_jar, '--manifest', src / 'AndroidManifest.xml',
-            '--java', generated_src, resources, env=env)
+            '--java', generated_src, '-A', src / 'assets', resources, env=env)
         run(javac, '-encoding', 'UTF-8', '-source', '8', '-target', '8', '-Xlint:-options',
             '-bootclasspath', os.pathsep.join(map(str, (build_tools / 'core-lambda-stubs.jar', android_jar))),
             '-d', classes, *sorted(java_src.rglob('*.java')), *sorted(generated_src.rglob('*.java')), env=env)

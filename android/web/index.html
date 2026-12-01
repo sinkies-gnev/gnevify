@@ -7,12 +7,15 @@
   <title>GNEVIFY</title>
   <link rel="icon" href="./logo.png" type="image/png">
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./catalog.css">
   <script src="./engine.js" defer></script>
   <script src="./provider.js" defer></script>
   <script src="./provider-api.js" defer></script>
   <script src="./hls.js" defer></script>
   <script src="./import-api.js" defer></script>
+  <script src="./authorized-import.js" defer></script>
   <script src="./equalizer.js" defer></script>
+  <script src="./visual-eq.js" defer></script>
   <script src="./loudness.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
@@ -87,14 +90,14 @@
       </section>
 
       <section id="view-search" class="view" aria-labelledby="search-heading" hidden>
-        <div class="page-heading"><h1 id="search-heading">Поиск</h1><p>Треки и исполнители</p></div>
+        <div class="page-heading"><h1 id="search-heading">Поиск</h1><p>Треки, исполнители и плейлисты</p></div>
         <form id="search-form" class="search-form" role="search">
           <label class="visually-hidden" for="search-input">Поиск по каталогу</label>
           <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-search" xlink:href="#i-search" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg>
-          <input type="search" id="search-input" name="q" placeholder="Трек или исполнитель" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" required>
+          <input type="search" id="search-input" name="q" placeholder="Трек, исполнитель или плейлист" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" required>
           <button class="button primary" id="search-submit" type="submit">Найти</button>
         </form>
-        <div id="search-modes" class="segments" role="group" aria-label="Тип результатов" hidden>
+        <div id="search-modes" class="segments" role="group" aria-label="Тип результатов">
           <button class="button" type="button" data-search-kind="tracks" aria-pressed="true">Треки</button>
           <button class="button" type="button" data-search-kind="playlists" aria-pressed="false">Плейлисты</button>
         </div>
@@ -116,6 +119,25 @@
       </section>
       <section id="view-settings" class="view" aria-labelledby="settings-heading" hidden>
         <div class="page-heading"><h1 id="settings-heading">Настройки</h1><p>Звук и воспроизведение</p></div>
+        <section class="settings-eq" id="equalizer" aria-labelledby="eq-heading">
+          <div class="split-heading"><div><h2 id="eq-heading">Эквалайзер</h2><p class="eq-caption">10 полос · 31 Гц — 16 кГц</p></div><label class="switch"><input id="eq-enabled" type="checkbox" role="switch" aria-label="Включить эквалайзер"></label></div>
+          <div class="eq-presets" id="eq-presets" aria-label="Пресеты"></div>
+          <figure class="eq-response" id="eq-response" aria-label="Частотная характеристика эквалайзера">
+            <figcaption class="eq-response-label">АЧХ <span>дБ</span></figcaption>
+            <div class="eq-response-scale" aria-hidden="true"><span>+12</span><span>+6</span><span>0</span><span>−6</span><span>−12</span></div>
+            <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+              <path class="eq-response-grid" d="M0 .5H1000 M0 25H1000 M0 75H1000 M0 99.5H1000" vector-effect="non-scaling-stroke"/>
+              <path class="eq-response-grid eq-response-bands" vector-effect="non-scaling-stroke"/>
+              <path class="eq-response-zero" d="M0 50H1000" vector-effect="non-scaling-stroke"/>
+              <path class="eq-response-fill" d="M0 100V50H1000V100Z"/>
+              <path class="eq-response-line" d="M0 50H1000" vector-effect="non-scaling-stroke"/>
+            </svg>
+            <div class="eq-response-frequencies" aria-hidden="true"></div>
+          </figure>
+          <div class="eq-control"><div><label for="eq-preamp">Предусиление</label><output for="eq-preamp" id="eq-preamp-value">0 дБ</output></div><input type="range" id="eq-preamp" class="slider" min="-12" max="12" step="0.5" value="0"></div>
+          <div class="eq-bands" id="eq-bands" role="group" aria-label="Частотные полосы"></div>
+          <p id="eq-status" class="eq-caption" role="status"></p>
+        </section>
         <div class="setting-row setting-toggle" id="normalize-row">
           <div class="setting-label"><label for="normalize-enabled">Одна громкость</label><span class="setting-hint">Измеряем треки и выравниваем их уровень</span></div>
           <label class="switch"><input id="normalize-enabled" type="checkbox" role="switch" aria-describedby="normalize-status"></label>
@@ -126,20 +148,18 @@
           <input class="slider" type="range" id="crossfade" min="0" max="12" step="1" value="0" aria-describedby="crossfade-hint">
           <p id="crossfade-hint" class="status">Установи длительность плавного перехода между треками.</p>
         </div>
-        <section class="settings-eq" id="equalizer" aria-labelledby="eq-heading">
-          <div class="split-heading"><div><h2 id="eq-heading">Эквалайзер</h2><p class="eq-caption">10 полос · 31 Гц — 16 кГц</p></div><label class="switch"><input id="eq-enabled" type="checkbox" role="switch" aria-label="Включить эквалайзер"></label></div>
-          <div class="eq-presets" id="eq-presets" aria-label="Пресеты"></div>
-          <div class="eq-control"><div><label for="eq-preamp">Предусиление</label><output for="eq-preamp" id="eq-preamp-value">0 дБ</output></div><input type="range" id="eq-preamp" class="slider" min="-12" max="12" step="0.5" value="0"></div>
-          <div class="eq-bands" id="eq-bands" role="group" aria-label="Частотные полосы"></div>
-          <p id="eq-status" class="eq-caption" role="status"></p>
-        </section>
         <div class="setting-row"><div class="setting-label"><label for="volume">Громкость</label><output for="volume" id="volume-value">80%</output></div>
           <input class="slider" type="range" id="volume" min="0" max="1" step="0.01" value="0.8" style="--fill:80%">
         </div>
       </section>
       <section id="view-playlist" class="view" aria-labelledby="playlist-heading" hidden>
-        <button type="button" id="playlist-back" class="button back-link"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg><span>Медиатека</span></button>
+        <button type="button" id="playlist-back" class="button back-link"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg><span id="playlist-back-label">Медиатека</span></button>
         <div id="playlist-page"></div>
+      </section>
+      <section id="view-artist" class="view" aria-labelledby="artist-heading" hidden>
+        <button type="button" id="artist-back" class="button back-link"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg><span>Назад</span></button>
+        <div class="page-heading"><h1 id="artist-heading"></h1><p>Треки исполнителя</p></div>
+        <div id="artist-results" class="results"></div>
       </section>
       <section id="view-about" class="view" aria-labelledby="about-heading" hidden>
         <button class="button back-link" id="about-back" type="button"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg><span>Назад</span></button>
@@ -193,7 +213,7 @@
       <header class="sheet-header"><h2 id="now-playing-heading">Плеер</h2><form method="dialog"><button type="submit" id="now-close" class="icon-button bordered" aria-label="Свернуть плеер" autofocus><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-down" xlink:href="#i-down" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg></button></form></header>
       <div class="sheet-body">
         <div class="cover now-cover" aria-hidden="true"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-music" xlink:href="#i-music" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg><img id="now-art" alt="" hidden></div>
-        <div class="now-meta"><div class="track-copy"><strong id="now-title">Сейчас ничего не играет</strong><span id="now-artist">Выбери трек или запусти волну</span></div><button id="now-like" class="icon-button bordered" type="button" aria-label="Нравится" aria-pressed="false" hidden><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-heart" xlink:href="#i-heart" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg></button></div>
+        <div class="now-meta"><div class="track-copy"><strong id="now-title">Сейчас ничего не играет</strong><button id="now-artist" class="artist-link" type="button" disabled>Выбери трек или запусти волну</button></div><button id="now-like" class="icon-button bordered" type="button" aria-label="Нравится" aria-pressed="false" hidden><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-heart" xlink:href="#i-heart" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg></button></div>
         <div class="timeline"><span id="now-elapsed">0:00</span><input class="slider" id="now-progress" type="range" min="0" max="100" step="0.1" value="0" aria-label="Перемотка" disabled><span id="now-duration">0:00</span></div>
         <div class="now-transport" role="group" aria-label="Управление воспроизведением">
           <button class="icon-button" type="button" id="now-prev" aria-label="Предыдущий трек" disabled><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-prev" xlink:href="#i-prev" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg></button>
@@ -201,6 +221,7 @@
           <button class="icon-button" type="button" id="now-next" aria-label="Следующий трек" disabled><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-next" xlink:href="#i-next" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg></button>
           <button class="icon-button shuffle-button" type="button" id="now-shuffle" aria-label="Перемешать" aria-pressed="false"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-shuffle" xlink:href="#i-shuffle" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg></button>
         </div>
+        <button id="now-add" class="button eq-launch" type="button" hidden><span>В плейлист</span><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
         <button id="now-eq" class="button eq-launch" type="button"><span>Эквалайзер</span><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
         <p id="now-status" class="player-status" role="status"></p>
       </div>
@@ -221,6 +242,8 @@
         <button type="submit" id="playlist-link-submit" class="button primary">Импортировать по ссылке</button>
         <p id="playlist-link-status" class="status" role="status"></p>
       </form>
+      <label class="button file-button" for="vk-import"><span>ВКонтакте · импорт из JSON</span><input type="file" id="vk-import" class="visually-hidden" accept=".json,application/json" aria-describedby="vk-import-help"></label>
+      <p class="status" id="vk-import-help">Файл с названиями, исполнителями и длительностью треков. Приложение ищет совпадения в каталоге.</p>
       <label class="button file-button" for="playlist-import"><svg class="icon" aria-hidden="true"><use href="#i-import"/></svg><span>Выбрать файл JSON</span><input type="file" id="playlist-import" class="visually-hidden" accept=".json,.gnevify,application/json"></label>
     </div>
   </dialog>

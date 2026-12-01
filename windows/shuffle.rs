@@ -119,7 +119,7 @@ mod tests {
             owner_id: 0,
             artist: format!("a{id}"),
             title: format!("t{id}"),
-            duration: 180,
+            duration: 180, artwork: None,
             url: String::new(),
             sc: None,
         }

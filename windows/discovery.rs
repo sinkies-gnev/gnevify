@@ -18,6 +18,7 @@ pub struct PlaylistSummary {
     pub title: String,
     pub author: String,
     pub count: usize,
+    pub artwork: Option<String>,
 }
 
 /// A discovery page with tracks in display/playback order.
@@ -26,6 +27,7 @@ pub struct RemotePage {
     pub title: String,
     pub subtitle: String,
     pub tracks: Vec<Track>,
+    pub artwork: Option<String>,
 }
 
 /// Search public playlists without hydrating their tracks.
@@ -51,7 +53,7 @@ fn get(sc: &mut ScClient, path: &str, query: &str) -> Result<Value, String> {
     .map_err(|error| {
         // The HTTP helper may include the request URL in network/JSON errors.
         if error.contains("client_id=") {
-            format!("Каталог: не удалось загрузить {path}")
+            format!("SoundCloud: не удалось загрузить {path}")
         } else {
             error
         }
@@ -70,7 +72,7 @@ fn collection(response: &Value) -> Result<&[Value], String> {
         .get("collection")
         .and_then(Value::as_array)
         .map(Vec::as_slice)
-        .ok_or_else(|| "Каталог: в ответе нет списка результатов".to_owned())
+        .ok_or_else(|| "SoundCloud: в ответе нет списка результатов".to_owned())
 }
 
 fn parse_summary(value: &Value) -> Option<PlaylistSummary> {
@@ -88,6 +90,7 @@ fn parse_summary(value: &Value) -> Option<PlaylistSummary> {
         title: name(value.get("title"))?.to_owned(),
         author: uploader_name(value).unwrap_or("?").to_owned(),
         count,
+        artwork: value["artwork_url"].as_str().and_then(crate::artwork::public_url),
     })
 }
 
@@ -119,7 +122,7 @@ fn uploader_name(value: &Value) -> Option<&str> {
 /// Tracks omitted by SoundCloud or unsupported by the player are skipped.
 pub fn load_playlist(sc: &mut ScClient, id: i64) -> Result<RemotePage, String> {
     if id <= 0 {
-        return Err("Каталог: неверный ID плейлиста".to_owned());
+        return Err("SoundCloud: неверный ID плейлиста".to_owned());
     }
     let response = get(sc, &format!("/playlists/{id}"), "")?;
     let detail = hydrate_playlist(response, id, |ids| {
@@ -140,6 +143,7 @@ impl PlaylistDetail {
         RemotePage {
             title: self.summary.title,
             subtitle: self.summary.author,
+            artwork: self.summary.artwork,
             tracks: self
                 .order
                 .iter()
@@ -157,9 +161,9 @@ fn hydrate_playlist(
 ) -> Result<PlaylistDetail, String> {
     let summary = parse_summary(&response)
         .filter(|summary| summary.id == id)
-        .ok_or_else(|| "Каталог: публичный плейлист не найден".to_owned())?;
+        .ok_or_else(|| "SoundCloud: публичный плейлист не найден".to_owned())?;
     let Some(Value::Array(entries)) = response.get_mut("tracks").map(Value::take) else {
-        return Err("Каталог: в ответе нет треков плейлиста".to_owned());
+        return Err("SoundCloud: в ответе нет треков плейлиста".to_owned());
     };
 
     let mut order = Vec::with_capacity(entries.len());
@@ -186,7 +190,7 @@ fn hydrate_playlist(
         .collect();
     for ids in missing.chunks(HYDRATE_LIMIT) {
         let Value::Array(batch) = fetch_batch(ids)? else {
-            return Err("Каталог: неверный ответ при загрузке треков плейлиста".to_owned());
+            return Err("SoundCloud: неверный ответ при загрузке треков плейлиста".to_owned());
         };
         // /tracks?ids=... is not guaranteed to return results in the requested order.
         for track in batch {
@@ -246,7 +250,8 @@ pub fn load_author(sc: &mut ScClient, track: &Track) -> Result<RemotePage, Strin
     tracks.truncate(AUTHOR_TRACK_LIMIT);
     Ok(RemotePage {
         title: author_name,
-        subtitle: format!("Треков: {}", tracks.len()),
+        subtitle: format!("SoundCloud • Треков: {}", tracks.len()),
+        artwork: None,
         tracks,
     })
 }
@@ -259,13 +264,13 @@ fn resolve_author(
         return Ok((track.owner_id, track.artist.clone()));
     }
     if track.id <= 0 {
-        return Err("Каталог: неверный ID трека".to_owned());
+        return Err("SoundCloud: неверный ID трека".to_owned());
     }
     let value = fetch_legacy(track.id)?;
     if positive_id(value.get("id")) != Some(track.id) {
-        return Err("Каталог: трек не найден".to_owned());
+        return Err("SoundCloud: трек не найден".to_owned());
     }
-    let id = uploader_id(&value).ok_or_else(|| "Каталог: у трека нет автора".to_owned())?;
+    let id = uploader_id(&value).ok_or_else(|| "SoundCloud: у трека нет автора".to_owned())?;
     let author = uploader_name(&value).unwrap_or(&track.artist).to_owned();
     Ok((id, author))
 }

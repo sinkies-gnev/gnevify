@@ -720,11 +720,11 @@ mod tests {
     #[test]
     fn repeated_next_at_the_end_keeps_the_session_until_refill_arrives() {
         let mut p = Player::new();
-        let seed = crate::wave::Seed::from_track(&crate::track::Track {
+        let seed = crate::wave::Seed::weighted(&crate::track::Track {
             id: 1, source: crate::track::Source::Sc, owner_id: 0,
-            artist: "Seed".into(), title: "Seed".into(), duration: 40,
+            artist: "Seed".into(), title: "Seed".into(), duration: 40, artwork: None,
             url: String::new(), sc: None,
-        });
+        }, 3.0);
         p.queue.push(seed.placeholder());
         p.index = Some(0);
         p.smart_continuation = true;

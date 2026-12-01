@@ -26,6 +26,8 @@ pub struct Track {
     pub owner_id: i64,
     pub artist: String,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artwork: Option<String>,
     pub duration: u32, // секунды
     /// Прямая ссылка на mp3. Для SoundCloud пустая.
     #[serde(default)]

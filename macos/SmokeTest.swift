@@ -1,0 +1,84 @@
+import Foundation
+import WebKit
+
+@MainActor
+struct SmokeTest {
+    private struct Failure: LocalizedError {
+        let errorDescription: String?
+        init(_ description: String) { errorDescription = description }
+    }
+
+    static func run(in browser: WKWebView) async throws {
+        let ready = try await javascript(browser, """
+            return document.title === 'GNEVIFY' && typeof window.GnevifyBack === 'function' &&
+                  typeof window.GnevifyNative?.request === 'function' && !window.GnevifyPublicClient;
+            """)
+        guard ready as? Bool == true else { throw Failure("Bundled UI or bridge did not initialize") }
+        let bridge = try await javascript(browser, """
+            const reply = window.GnevifyReply;
+            try {
+                return await new Promise((resolve) => {
+                    setTimeout(() => resolve(false), 3000);
+                    window.GnevifyReply = (id, status) => resolve(id === 'smoke' && status === 0);
+                    window.GnevifyNative.request('smoke', 'https://example.invalid/');
+                });
+            } finally { window.GnevifyReply = reply; }
+            """)
+        guard bridge as? Bool == true else { throw Failure("Native bridge did not reject an unapproved host") }
+        let audio = try await javascript(browser, """
+            document.querySelector('button[data-view=library]').click();
+            document.getElementById('playlist-new').click();
+            document.getElementById('create-name').value = 'GNEVIFY CI';
+            document.getElementById('create-form').requestSubmit();
+            const list = JSON.parse(localStorage.getItem('gnevify.lists')).find(x => x.name === 'GNEVIFY CI');
+            if (!list) throw new Error('Playlist was not created');
+            list.tracks.push({id: 42, title: 'CI test tone', artist: 'Fixture', duration: 4});
+            localStorage.setItem('gnevify.lists', JSON.stringify([list]));
+            window.smokeBeforeReload = true;
+            return true;
+            """)
+        guard audio as? Bool == true else { throw Failure("Playlist creation failed") }
+        browser.reload()
+        var loaded = false
+        for _ in 0..<50 {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            if let value = try? await javascript(browser, """
+                return !window.smokeBeforeReload && typeof window.GnevifyBack === 'function';
+                """), value as? Bool == true {
+                loaded = true
+                break
+            }
+        }
+        guard loaded else { throw Failure("Player did not reload") }
+        let played = try await javascript(browser, """
+            document.querySelector('button[data-view=library]').click();
+            const card = Array.from(document.querySelectorAll('.playlist-card'))
+                .find(c => c.querySelector('strong')?.textContent === 'GNEVIFY CI');
+            if (!card) throw new Error('Playlist did not survive a reload');
+            card.click();
+            const bytes = new ArrayBuffer(44 + 8000 * 4 * 2), d = new DataView(bytes);
+            const tag = (offset, text) => [...text].forEach((letter, i) => d.setUint8(offset + i, letter.charCodeAt(0)));
+            tag(0, 'RIFF'); d.setUint32(4, bytes.byteLength - 8, true); tag(8, 'WAVE'); tag(12, 'fmt ');
+            d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true);
+            d.setUint32(24, 8000, true); d.setUint32(28, 16000, true); d.setUint16(32, 2, true);
+            d.setUint16(34, 16, true); tag(36, 'data'); d.setUint32(40, bytes.byteLength - 44, true);
+            for (let i = 0; i < 32000; ++i) d.setInt16(44 + 2 * i, Math.sin(i * Math.PI * 880 / 8000) * 1200, true);
+            const url = URL.createObjectURL(new Blob([bytes], {type: 'audio/wav'}));
+            window.GnevifyProvider.stream = async () => ({url, hls: false});
+            document.querySelector('.playlist-tools .primary').click();
+            const media = document.getElementById('audio');
+            try {
+                for (let i = 0; i < 60; ++i) {
+                    if (!media.paused && media.currentTime > 0.3) return true;
+                    await new Promise(resolve => setTimeout(resolve, 100));
+                }
+                return false;
+            } finally { media.pause(); URL.revokeObjectURL(url); }
+            """)
+        guard played as? Bool == true else { throw Failure("WebKit audio time did not advance") }
+    }
+
+    private static func javascript(_ browser: WKWebView, _ script: String) async throws -> Any? {
+        try await browser.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .page)
+    }
+}

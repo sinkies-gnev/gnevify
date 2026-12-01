@@ -55,7 +55,7 @@ impl ScClient {
                 self.client_id = new_id;
                 let url2 = url_reclient(url, &self.client_id);
                 self.get_json(&url2).map_err(|_| {
-                    "Каталог отклонил идентификатор клиента. Обнови его в настройках.".to_string()
+                    "SoundCloud отклонил ключ даже после обновления. Вставьте свежий client_id в настройках".to_string()
                 })
             }
             Err(e) => Err(e),
@@ -93,37 +93,7 @@ impl ScClient {
             .send()
             .and_then(|r| r.error_for_status())
             .and_then(|r| r.json())
-            .map_err(|e| format!("Каталог: {}", e.without_url()))
-    }
-
-    pub fn related(&self, id: i64, limit: u32) -> Result<Vec<Track>, String> {
-        let url = format!(
-            "https://api-v2.soundcloud.com/tracks/{id}/related?limit={limit}&client_id={}&app_locale=en",
-            self.client_id
-        );
-        self.wave_tracks(&url)
-    }
-
-    pub fn search_for_wave(&self, artist: &str, limit: u32) -> Result<Vec<Track>, String> {
-        let url = format!(
-            "https://api-v2.soundcloud.com/search/tracks?q={}&limit={limit}&client_id={}&app_locale=en",
-            urlencode(artist),
-            self.client_id
-        );
-        self.wave_tracks(&url)
-    }
-
-    fn wave_tracks(&self, url: &str) -> Result<Vec<Track>, String> {
-        let response: Value = self
-            .http
-            .get(url)
-            .header("User-Agent", UA)
-            .timeout(Duration::from_secs(5))
-            .send()
-            .and_then(|response| response.error_for_status())
-            .and_then(|response| response.json())
-            .map_err(|error| error.without_url().to_string())?;
-        Ok(parse_tracks(&response, &self.client_id))
+            .map_err(|e| format!("SoundCloud: {}", e.without_url()))
     }
 
     /// Топ-чарт — «волна» для SoundCloud.
@@ -210,6 +180,8 @@ pub fn parse_track(it: &Value, client_id: &str) -> Option<Track> {
         return None;
     }
     Some(Track {
+        artwork: it["artwork_url"].as_str().and_then(crate::artwork::public_url)
+            .or_else(|| it.pointer("/user/avatar_url").and_then(Value::as_str).and_then(crate::artwork::public_url)),
         source: Source::Sc,
         id: it.get("id").and_then(|v| v.as_i64()).unwrap_or(0),
         owner_id: it
@@ -286,7 +258,7 @@ pub fn refresh_client_id(http: &reqwest::blocking::Client) -> Result<String, Str
     let snap = resp
         .pointer("/archived_snapshots/closest/url")
         .and_then(|v| v.as_str())
-        .ok_or("В архиве нет снимка каталога")?;
+        .ok_or("в архиве нет снимка soundcloud.com")?;
     let html = http
         .get(snap)
         .header("User-Agent", UA)
@@ -325,7 +297,7 @@ pub fn download_track(
     path: &Path,
     tx: &Sender<PlayerEvent>,
 ) -> Result<(), String> {
-    let meta = track.sc.as_ref().ok_or("Нет данных об аудиопотоке")?;
+    let meta = track.sc.as_ref().ok_or("нет данных SoundCloud")?;
     // 1. резолвим transcoding -> url плейлиста
     let mut turl = format!("{}?client_id={}", meta.transcoding_url, meta.client_id);
     if let Some(ta) = &meta.track_authorization {

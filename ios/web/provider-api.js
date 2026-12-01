@@ -19,6 +19,49 @@ const track=async id=>E.parse(await api(`/tracks/${id}`));
 const related=async id=>tracks(await api(`/tracks/${id}/related`,{limit:42}));
 const search=async q=>tracks(await api('/search/tracks',{q,limit:36}));
 const searchRaw=async (q,limit=40)=>(await api('/search/tracks',{q,limit:Math.max(1,Math.min(50,Number(limit)||40))})).collection||[];
+const positiveId=id=>Number.isSafeInteger(id)&&id>0;
+function playlistSummary(raw){
+ if(!positiveId(raw?.id)||raw.sharing==='private'||raw.kind!=='playlist'||typeof raw.title!=='string'||!raw.title.trim())return null;
+ return {id:raw.id,name:raw.title.slice(0,240),artist:String(raw.user?.username||'').slice(0,160),count:Math.max(0,Number(raw.track_count)||0),art:raw.artwork_url||''};
+}
+const collection=data=>Array.isArray(data)?data:Array.isArray(data?.collection)?data.collection:[];
+const searchPlaylists=async q=>collection(await api('/search/playlists',{q,limit:30})).map(playlistSummary).filter(Boolean);
+async function playlist(id){
+ if(!positiveId(id))throw new Error('Плейлист недоступен');
+ const raw=await api(`/playlists/${id}`), info=playlistSummary(raw);
+ if(!info||info.id!==id||!Array.isArray(raw.tracks))throw new Error('Плейлист недоступен');
+ const input=raw.tracks.filter(t=>positiveId(t?.id)).slice(0,500);
+ const byId=new Map(), stubIds=new Set();
+ for(const row of input){
+  const parsed=E.parse(row);
+  if(parsed)byId.set(row.id,parsed);
+  else if(!row.media&&(!row.policy||row.policy==='ALLOW')&&row.streamable!==false)stubIds.add(row.id);
+ }
+ const missing=[...stubIds].filter(id=>!byId.has(id));
+ for(let at=0;at<missing.length;at+=40){
+  const batch=missing.slice(at,at+40), requested=new Set(batch);
+  const rows=collection(await api('/tracks',{ids:batch.join(',')}));
+  for(const row of rows){const t=E.parse(row);if(t&&requested.has(t.id))byId.set(t.id,t);}
+ }
+ return {...info,tracks:input.map(row=>byId.get(row.id)).filter(Boolean)};
+}
+async function artistTracks(item){
+ let owner=item?.owner;
+ if(!positiveId(owner)&&positiveId(item?.id))owner=(await api(`/tracks/${item.id}`))?.user?.id;
+ if(!positiveId(owner))return [];
+ const path=`/users/${owner}/tracks`, out=new Map();let offset=0;
+ for(let page=0;page<4;page++){
+  const data=await api(path,{limit:30,offset,linked_partitioning:1});
+  for(const raw of collection(data)){const t=E.parse(raw);if(t&&(!t.owner||t.owner===owner))out.set(t.id,t);}
+  if(!data?.next_href)break;
+  try{
+   const next=new URL(data.next_href,base), value=next.searchParams.get('offset');
+   if(next.origin!==base||next.pathname!==path||!/^\d{1,5}$/.test(value||'')||Number(value)<=offset)break;
+   offset=Number(value);
+  }catch{break;}
+ }
+ return [...out.values()];
+}
 const charts=async()=>{
  const rows=await api('/charts',{kind:'trending',genre:'soundcloud:genres:all-music',limit:28});
  return (rows.collection||[]).map(r=>E.parse(r.track||r)).filter(Boolean);
@@ -33,5 +76,5 @@ async function stream(value){
  if(value.stream){try{return await resolve(value);}catch{/* resolve expired metadata again */}}
  return resolve(await track(value.id));
 }
-w.GnevifyProvider={track,related,search,charts,groups,stream,get,searchRaw};
+w.GnevifyProvider={track,related,search,searchPlaylists,playlist,artistTracks,charts,groups,stream,get,searchRaw};
 })(window);

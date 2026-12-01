@@ -8,25 +8,85 @@ function parse(raw){
  const streams=(raw.media?.transcodings||[]).filter(v=>!v.snipped && /^https:\/\/(api-v2|api)\.soundcloud\.com\//i.test(v.url||''));
  const best=streams.find(v=>v.format?.protocol==='hls'&&v.format?.mime_type?.startsWith('audio/mp4')) || streams.find(v=>v.format?.protocol==='progressive'&&v.format?.mime_type?.startsWith('audio/mpeg'));
  if(!best) return null;
- return {id:raw.id,artist:String(raw.user?.username||'—'),owner:raw.user?.id||0,title:String(raw.title||'Без названия'),genre:raw.genre||'',tags:raw.tag_list||'',duration:Math.floor(raw.duration/1000),art:/^https:\/\/i1\.sndcdn\.com\//.test(raw.artwork_url||'')?raw.artwork_url:'',stream:best.url,protocol:best.format.protocol,authorization:raw.track_authorization||''};
+ return {id:raw.id,artist:String(raw.user?.username||'—'),credit:String(raw.publisher_metadata?.artist||'').slice(0,240),owner:raw.user?.id||0,title:String(raw.title||'Без названия'),genre:raw.genre||'',tags:raw.tag_list||'',duration:Math.floor(raw.duration/1000),art:/^https:\/\/i1\.sndcdn\.com\//.test(raw.artwork_url||'')?raw.artwork_url:'',stream:best.url,protocol:best.format.protocol,authorization:raw.track_authorization||''};
 }
-function rank(groups,exclude=new Set(),limit=32){
- const votes=new Map(); for(const g of groups) for(const id of new Set(g.tracks.map(t=>t.id)))votes.set(id,(votes.get(id)||0)+1);
- const sorted=groups.map(({seed,tracks})=>{
-  let g=genre(seed.genre); const tags=tagset(seed.tags);
-  if(!g){const modes={};for(const t of tracks.slice(0,14)){const k=genre(t.genre);if(k)modes[k]=(modes[k]||0)+1;}g=Object.keys(modes).sort((a,b)=>modes[b]-modes[a]).find(k=>modes[k]>=3)||'';}
-  return tracks.map((t,i)=>{const tg=genre(t.genre),same=!!g&&g===tg,conflict=!!g&&!!tg&&!same,overlap=[...tagset(t.tags)].filter(x=>tags.has(x)).length,v=votes.get(t.id);const artist=(seed.owner&&seed.owner===t.owner)||key(seed.artist)===key(t.artist);
-    const eligible=same||overlap||v>1||(!conflict&&i<19)||i<7;
-    return {t,score:eligible?26-Math.min(i,33)*.5+(same?22:conflict?-18:0)+Math.min(overlap,4)*8+(Math.min(v,4)-1)*8+(artist?-11:5):-Infinity};}).filter(x=>x.score>=14).sort((a,b)=>b.score-a.score);
- });
- const seen=new Set([...exclude,...groups.map(g=>g.seed.id)]),names=new Set(),artists=new Map(),out=[];
- while(out.length<limit){let found=false;
-  for(const list of sorted){let x;
-   while((x=list.shift())){const t=x.t,k=key(t.artist),sig=k+'\n'+key(t.title);if(seen.has(t.id)||names.has(sig)||(artists.get(k)||0)>=3)continue;
-    seen.add(t.id);names.add(sig);artists.set(k,(artists.get(k)||0)+1);out.push(t);found=true;break;}
-   if(out.length>=limit)break;
+// Catalog genres and tags are noisy. In particular, "trap" appears on both rap
+// and bass music; it is not enough to override an explicit genre mismatch.
+const bassGenres=[
+ ['dubstep',/\b(?:dubstep|tearout|brostep|riddim|deathstep|briddim)\b|дабстеп|риддим/],
+ ['dnb',/\b(?:drum(?: and)? bass|dnb|d n b|jungle)\b|драм н бейс/],
+ ['hard dance',/\b(?:hardbass|hard bass|hardstyle|jumpstyle)\b|хардбасс/],
+ ['phonk house',/\b(?:phonk house|house phonk|brazilian phonk|drift phonk)\b/],
+];
+function bassStyles(track){
+ const description=[genre(track.genre),...tagset(track.tags)].join(' / ');
+ return bassGenres.filter(([,rule])=>rule.test(description)).map(([style])=>style);
+}
+function family(value){
+ const g=genre(value);
+ if(/^(?:hip hop(?: and rap)?|rap|trap(?: rap)?|drill|cloud rap|underground rap|boom bap|хип хоп)$/.test(g))return 'hip hop';
+ if(/^(?:r b(?: soul)?|rnb|soul|neo soul)$/.test(g))return 'soul';
+ if(/^(?:rock|alt rock|alternative rock|indie rock)$/.test(g))return 'rock';
+ if(/^(?:electronic|music|other|unknown|all music|alternative)$/.test(g))return '';
+ return g;
+}
+const artistKey=value=>key(String(value||'').replace(/\s+#\d{4}\s*$/u,''));
+function performerKeys(track){
+ const credit=String(track.credit||'').split(/\s*(?:,|&|\bfeat\.?\s)\s*/iu).map(artistKey).filter(Boolean);
+ const prefix=String(track.title||'').match(/^(.{2,70}?)\s+[-–—]\s+\S/u)?.[1];
+ return [...new Set([...(credit.length?credit:[artistKey(track.artist)]),artistKey(prefix)].filter(k=>k&&k!=='—'))];
+}
+const performer=t=>performerKeys(t)[0]||`owner ${t.owner||t.id}`;
+const recording=t=>performer(t)+'\n'+key(t.title);
+function tasteSeeds(history,likes,saved,limit=12){
+ const out=[],artists=new Set(),titles=new Set();
+ for(const track of [...history.filter(t=>!t.auto).slice(0,24),...likes.slice(0,24),...saved]){
+  if(!track?.id)continue;
+  const artist=performer(track), title=recording(track);
+  if(artists.has(artist)||titles.has(title))continue;
+  artists.add(artist);titles.add(title);out.push(track);
+  if(out.length>=limit)break;
+ }
+ return out;
+}
+function rank(groups,exclude=new Set(),limit=32,{anchors=groups.map(g=>g.seed),recent=[]}={}){
+ const trusted=new Set(anchors.map(t=>t.id));
+ const familiar=new Set([...anchors,...recent].flatMap(performerKeys));
+ const familiarKey=t=>performerKeys(t).find(artist=>familiar.has(artist));
+ const seen=new Set([...exclude,...anchors.map(t=>t.id),...groups.map(g=>g.seed.id)]);
+ const signatures=new Set([...anchors,...recent].map(recording));
+ const votes=new Map();
+ for(const {seed,tracks} of groups){
+  if(!trusted.has(seed.id))continue;
+  for(const id of new Set(tracks.map(t=>t.id)))votes.set(id,(votes.get(id)||0)+1);
+ }
+ const best=new Map();
+ for(const {seed,tracks} of groups){
+  if(!trusted.has(seed.id))continue;
+  const sg=family(seed.genre), tags=tagset(seed.tags), bassTaste=new Set(bassStyles(seed));
+  for(const [i,t] of tracks.entries()){
+   if(!t?.id||seen.has(t.id)||signatures.has(recording(t))||bassStyles(t).some(style=>!bassTaste.has(style)))continue;
+   const tg=family(t.genre), same=!!sg&&sg===tg, conflict=!!sg&&!!tg&&!same;
+   const related=votes.get(t.id)||1;
+   const overlap=[...tagset(t.tags)].filter(tag=>tags.has(tag)).length;
+   // Missing metadata can use a strong graph edge; known conflicting genres
+   // require corroboration as well as matching tags, not just a high list position.
+   if(conflict?(related<2||overlap<2):(!same&&(i>12&&related<2&&overlap<1)))continue;
+   const score=26-Math.min(i,42)*.52+(same?24:conflict?-20:0)+Math.min(overlap,3)*6+(Math.min(related,4)-1)*8;
+   if(score<12)continue;
+   const signature=recording(t), old=best.get(signature);
+   if(!old||score>old.score)best.set(signature,{t,score});
   }
-  if(!found)break;
+ }
+ const sorted=[...best.values()].sort((a,b)=>(b.score-(familiarKey(b.t)?13:0))-(a.score-(familiarKey(a.t)?13:0)));
+ const out=[],counts=new Map(),ids=new Set();
+ for(const pass of ['new','familiar','more']){
+  for(const {t} of sorted){
+   if(out.length>=limit)return out;
+   const known=familiarKey(t), artist=known||performer(t), count=counts.get(artist)||0;
+   if(ids.has(t.id)||(pass==='new'&&(known||count))||(pass==='familiar'&&(!known||count))||(pass==='more'&&(known||count>=2)))continue;
+   ids.add(t.id);counts.set(artist,count+1);out.push(t);
+  }
  }
  return out;
 }
@@ -51,5 +111,5 @@ function setMode(q,mode){
  const tail=q.original.filter(t=>{const n=counts.get(t.id)||0;if(n)counts.set(t.id,n-1);return !n;});if(mode)shuffled(tail);
  q.items=q.items.slice(0,q.at+1).concat(tail);q.recs=new Set(q.items.filter(t=>q.recs.has(t.id)).map(t=>t.id));
 }
-const api={key,genre,parse,rank,queue,fill,advance,setMode};if(typeof module!=='undefined')module.exports=api;else global.GnevifyEngine=api;
+const api={key,genre,parse,rank,tasteSeeds,queue,fill,advance,setMode};if(typeof module!=='undefined')module.exports=api;else global.GnevifyEngine=api;
 })(globalThis);

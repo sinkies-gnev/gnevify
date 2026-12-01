@@ -84,16 +84,16 @@ pub(crate) fn match_catalog(
                 )
             {
                 client.client_id =
-                    sc::refresh_client_id(&client.http).map_err(|e| format!("Каталог: {e}"))?;
+                    sc::refresh_client_id(&client.http).map_err(|e| format!("SoundCloud: {e}"))?;
                 refreshed = true;
                 response = search(client, &query)?;
             }
-            let result = read_json(response, "Каталог")?;
+            let result = read_json(response, "SoundCloud")?;
             candidates.extend(
                 result
                     .get("collection")
                     .and_then(Value::as_array)
-                    .ok_or("Каталог: ответ поиска не содержит треков")?
+                    .ok_or("SoundCloud: ответ поиска не содержит треков")?
                     .iter()
                     .take(SEARCH_LIMIT as usize)
                     .cloned(),
@@ -122,7 +122,7 @@ fn search(client: &ScClient, query: &str) -> Result<Response, String> {
         .header("Accept", "application/json")
         .timeout(Duration::from_secs(15))
         .send()
-        .map_err(|e| format!("Каталог: сеть: {}", e.without_url()))
+        .map_err(|e| format!("SoundCloud: сеть: {}", e.without_url()))
 }
 
 fn read_json(response: Response, provider: &str) -> Result<Value, String> {
@@ -710,7 +710,7 @@ mod tests {
             owner_id: 0,
             artist: artist.into(),
             title: title.into(),
-            duration: 1,
+            duration: 1, artwork: None,
             url: String::new(),
             sc: None,
         }

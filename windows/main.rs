@@ -4,6 +4,7 @@
 // Launch as a GUI from Explorer while keeping the debug console.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod artwork;
 mod dsp;
 mod discovery;
 mod recommendations;
@@ -61,6 +62,7 @@ mod ic {
     pub const INFO: &str = "\u{F02FD}";
     pub const ALERT: &str = "\u{F0028}";
     pub const CHECK: &str = "\u{F012C}";
+    pub const QUEUE: &str = "\u{F0CB9}";
     pub const WAVEFORM: &str = "\u{F147D}";
 }
 
@@ -79,16 +81,19 @@ fn icon_id(size: f32) -> FontId {
     FontId::new(size, egui::FontFamily::Name("icons".into()))
 }
 
-fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color32 {
-    Color32::from_rgba_unmultiplied(r, g, b, a)
+fn gray_alpha(gray: u8, alpha: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(gray, gray, gray, alpha)
 }
 fn line() -> Color32 {
-    rgba(255, 255, 255, 14)
+    gray_alpha(255, 14)
 }
 
 // ---------- конфиг ----------
 
 pub fn config_dir() -> std::path::PathBuf {
+    if let Some(path) = std::env::var_os("GNEVIFY_DATA_DIR").filter(|p| !p.is_empty()) {
+        return std::path::PathBuf::from(path);
+    }
     dirs::config_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("."))
         .join("eurosound")
@@ -111,6 +116,8 @@ impl Default for EqCfg {
 pub struct Playlist {
     pub id: u64,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artwork: Option<String>,
     pub tracks: Vec<Track>,
 }
 
@@ -293,8 +300,10 @@ struct MusicApp {
     settings_open: bool,
     eq_open: bool,
     sc_id_input: String,
-    /// Открытое меню «добавить в плейлист»: (full_id трека, якорь).
-    add_menu: Option<(String, Pos2)>,
+    /// Snapshot of the clicked track, independent of the current screen or queue.
+    add_menu: Option<(Track, Pos2)>,
+    covers: artwork::Covers,
+    queue_open: bool,
     /// Кадр открытия меню (чтобы клик открытия его не закрывал).
     add_menu_frame: u64,
 
@@ -380,6 +389,8 @@ impl MusicApp {
             eq_open: false,
             sc_id_input: String::new(),
             add_menu: None,
+            covers: artwork::Covers::new(),
+            queue_open: false,
             add_menu_frame: 0,
             toast: None,
             pending_delete: None,
@@ -423,7 +434,7 @@ impl MusicApp {
     fn create_playlist(&mut self, name: &str) -> u64 {
         let id = self.available_playlist_id();
         let name = if name.trim().is_empty() { "Новый плейлист".to_string() } else { name.trim().to_string() };
-        self.config.playlists.push(Playlist { id, name: name.clone(), tracks: vec![] });
+        self.config.playlists.push(Playlist { id, name: name.clone(), artwork: None, tracks: vec![] });
         self.save_config();
         self.push_toast(&format!("Плейлист «{}» создан", name), true);
         id
@@ -467,16 +478,16 @@ impl MusicApp {
         let Some(path) = rfd::FileDialog::new().set_title("Импорт плейлиста gnevify")
             .add_filter("Плейлист gnevify", &["json"]).pick_file() else { return; };
         match playlist_file::read(&path) {
-            Ok(playlist) => self.store_imported_playlist(playlist.name, playlist.tracks, 0),
+            Ok(playlist) => self.store_imported_playlist(playlist.name, playlist.tracks, 0, playlist.artwork),
             Err(error) => self.push_toast(&error, false),
         }
     }
 
-    fn store_imported_playlist(&mut self, name: String, tracks: Vec<Track>, skipped: usize) {
+    fn store_imported_playlist(&mut self, name: String, tracks: Vec<Track>, skipped: usize, artwork: Option<String>) {
         let id = self.available_playlist_id();
         let mut message = format!("«{name}» сохранён · {} треков", tracks.len());
         if skipped > 0 { message.push_str(&format!(" · не найдено: {skipped}")); }
-        self.config.playlists.push(Playlist { id, name, tracks });
+        self.config.playlists.push(Playlist { id, name, artwork, tracks });
         if let Err(error) = self.try_save_config() {
             self.config.playlists.pop();
             self.push_toast(&format!("Не удалось сохранить плейлист: {error}"), false);
@@ -501,7 +512,7 @@ impl MusicApp {
                     ui.separator();
                     ui.add_space(8.0);
                     ui.label(RichText::new("Яндекс Музыка и Spotify").font(display_font(17.0)));
-                    ui.label(RichText::new("Скопируй публичную ссылку через «Поделиться». Совпадения ищем в музыкальном каталоге.").color(SUBTLE));
+                    ui.label(RichText::new("Скопируй публичную ссылку через «Поделиться». Совпадения ищем в SoundCloud.").color(SUBTLE));
                     ui.add_space(4.0);
                     let edit = ui.add(egui::TextEdit::singleline(&mut self.import_url)
                         .hint_text("music.yandex.ru/…  или  open.spotify.com/…").desired_width(390.0));
@@ -509,7 +520,7 @@ impl MusicApp {
                     online = ui.add_enabled(!self.import_url.trim().is_empty(),egui::Button::new("Импортировать по ссылке")).clicked()
                         || edit.lost_focus() && ui.input(|i|i.key_pressed(egui::Key::Enter));
                 });
-                if self.import_busy { ui.spinner(); ui.label("Ищем совпадения в каталоге…"); }
+                if self.import_busy { ui.spinner(); ui.label("Ищем совпадения в SoundCloud…"); }
                 if let Some(error) = &self.import_error { ui.label(RichText::new(error).color(RED)); }
             });
         self.import_open = open || self.import_busy;
@@ -559,7 +570,13 @@ impl MusicApp {
             }
             None => return,
         };
-        self.save_config();
+        if self.try_save_config().is_err() {
+            if let Some(playlist) = self.config.playlists.iter_mut().find(|p| p.id == id) {
+                playlist.tracks.pop();
+            }
+            self.push_toast("Не удалось сохранить трек в плейлисте", false);
+            return;
+        }
         self.push_toast(&format!("Добавлено в «{}»", name), true);
     }
 
@@ -651,12 +668,13 @@ impl MusicApp {
         let library = self.config.playlists.iter().rev().flat_map(|p| p.tracks.iter()).take(500).cloned().collect::<Vec<_>>();
         let seeds = self.history.seeds(&self.config.liked, &library);
         let recent = self.history.recent().chain(self.recent_wave.iter().copied()).collect();
+        let familiar = self.history.familiar_artists(&self.config.liked, &library);
         let tx = self.api_tx.clone();
         let http = self.sc_http.clone();
         let cid = self.config.effective_sc_id();
         thread::spawn(move || {
             let mut client = sc::ScClient::new(http, cid.clone());
-            let result = wave::build(&mut client, seeds, &recent);
+            let result = wave::build(&mut client, seeds, &recent, &familiar);
             if client.client_id != cid { let _ = tx.send(ApiMsg::ScIdUpdated(client.client_id)); }
             let _ = tx.send(ApiMsg::WaveResult(request, result));
         });
@@ -712,27 +730,31 @@ impl MusicApp {
             }
         };
         if let Some(anchor) = self.smart_anchor.clone() { add(anchor); }
-        if let Some(current) = self.player.current() { add(wave::Seed::from_track(current)); }
-        let recent_peers = queue[..=index].iter().rev()
-            .filter(|t| self.smart_ids.contains(&t.id)).take(20).collect::<Vec<_>>();
-        if !recent_peers.is_empty() {
-            // After empty batches, explore a different branch without discarding the playlist anchor.
-            let offset = usize::from(self.smart_misses) % recent_peers.len();
-            for t in recent_peers.iter().cycle().skip(offset).take(recent_peers.len().min(2)) {
-                add(wave::Seed::from_track(t));
-            }
+        if let Some(current) = self.player.current().filter(|t| !self.smart_ids.contains(&t.id)) {
+            let affinity = if self.is_liked(current) { 8.0 } else { 5.0 };
+            add(wave::Seed::weighted(current, affinity));
         }
         for t in queue[index+1..].iter().filter(|t| !self.smart_ids.contains(&t.id)).take(3) {
-            add(wave::Seed::from_track(t));
+            let affinity = if self.is_liked(t) { 7.0 } else { 3.0 };
+            add(wave::Seed::weighted(t, affinity));
+        }
+        // Refill from original tracks, so recommendations do not become taste seeds.
+        let offset = (index + usize::from(self.smart_misses)) % self.queue_base.len().max(1);
+        for t in self.queue_base.iter().cycle().skip(offset).take(self.queue_base.len()) {
+            if seeds.len() == 5 { break; }
+            if !seeds.iter().any(|seed| seed.id() == t.id) {
+                seeds.push(wave::Seed::weighted(t, if self.is_liked(t) { 7.0 } else { 2.0 }));
+            }
         }
         if seeds.is_empty() { return; }
         let lookback = if self.smart_misses < 2 { 72 } else if self.smart_misses < 4 { 24 } else { 6 };
         let excluded = self.queue_base.iter().map(|t| t.id)
             .chain(queue[index.saturating_sub(lookback)..].iter().map(|t| t.id)).collect();
+        let familiar = self.history.familiar_artists(&self.config.liked, &self.queue_base);
         self.smart_request = self.smart_request.wrapping_add(1);
         let serial = self.smart_request;
         self.smart_loading = true;
-        self.with_soundcloud(move |c| ApiMsg::SmartResult(serial, recommendations::suggestions(c, &seeds, &excluded)));
+        self.with_soundcloud(move |c| ApiMsg::SmartResult(serial, recommendations::suggestions(c, &seeds, &excluded, &familiar)));
     }
 
     fn service_smart(&mut self) {
@@ -756,7 +778,7 @@ impl MusicApp {
             self.player.queue.extend(tail);
             self.smart_ids.retain(|id|self.player.queue[..=i].iter().any(|t|t.id==*id));
             if self.player.smart_continuation {
-                self.smart_anchor = self.player.current().map(wave::Seed::from_track);
+                self.smart_anchor = self.player.current().map(|t| wave::Seed::weighted(t, if self.is_liked(t) { 9.0 } else { 7.0 }));
                 self.request_smart();
             } else if self.player.waiting_for_smart() {
                 if i + 1 < self.player.queue.len() { self.player.resume_smart_tail(); }
@@ -775,7 +797,7 @@ impl MusicApp {
         self.smart_ids.clear();
         self.queue_auto=matches!(self.view,View::Wave|View::Daily);
         let wave=self.view==View::Wave;
-        self.smart_anchor = list.get(index).map(wave::Seed::from_track);
+        self.smart_anchor = list.get(index).map(|t| wave::Seed::weighted(t, if self.is_liked(t) { 9.0 } else { 7.0 }));
         self.queue_base=list.clone();
         if wave || self.config.shuffle==shuffle::Mode::Off {
             self.player.play_queue(list,index);
@@ -814,12 +836,12 @@ impl MusicApp {
                 self.import_busy = false;
                 match result {
                     Ok((_, tracks, _)) if tracks.is_empty() => {
-                        self.import_error = Some("В каталоге нет точных совпадений. Плейлист не создан.".into());
+                        self.import_error = Some("Не найдено ни одного точного совпадения в SoundCloud. Плейлист не создан.".into());
                     }
                     Ok((title, tracks, skipped)) => {
                         self.import_open = false;
                         self.import_url.clear();
-                        self.store_imported_playlist(title, tracks, skipped);
+                        self.store_imported_playlist(title, tracks, skipped, None);
                     }
                     Err(error) => self.import_error = Some(error),
                 }
@@ -974,6 +996,7 @@ impl MusicApp {
             .resizable(false)
             .exact_width(206.0)
             .show(ctx, |ui| {
+                lens(ui.painter(), ui.max_rect().expand2(egui::vec2(8.0, 10.0)), 23.0, 0.82);
                 let (brand, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 63.0), Sense::hover());
                 let (logo, _) = self.dashboard_art(ui.ctx());
                 let mark = Rect::from_center_size(brand.left_center() + egui::vec2(24.0,0.0), Vec2::splat(40.0));
@@ -1025,7 +1048,7 @@ impl MusicApp {
                 ui.with_layout(Layout::bottom_up(egui::Align::LEFT), |ui| {
                     let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), Sense::click());
                     let anim = ui.ctx().animate_value_with_time(Id::new("btn_settings"), if resp.hovered() { 1.0 } else { 0.0 }, 0.16);
-                    ui.painter().rect_filled(r, Rounding::same(10.0), rgba(255, 255, 255, (12.0 * anim) as u8));
+                    ui.painter().rect_filled(r, Rounding::same(10.0), gray_alpha(255, (12.0 * anim) as u8));
                     ui.painter().text(egui::pos2(r.left() + 22.0, r.center().y), Align2::CENTER_CENTER, ic::COG, icon_id(16.0), lerp_col(SUBTLE, TEXT, anim));
                     ui.painter().text(egui::pos2(r.left() + 44.0, r.center().y), Align2::LEFT_CENTER, "Настройки", FontId::proportional(13.5), lerp_col(SUBTLE, TEXT, anim));
                     if resp.clicked() {
@@ -1035,7 +1058,7 @@ impl MusicApp {
                     ui.add_space(6.0);
                     let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), Sense::click());
                     let anim = ui.ctx().animate_value_with_time(Id::new("btn_eq"), if resp.hovered() { 1.0 } else { 0.0 }, 0.16);
-                    ui.painter().rect_filled(r, Rounding::same(10.0), rgba(255, 255, 255, (12.0 * anim) as u8));
+                    ui.painter().rect_filled(r, Rounding::same(10.0), gray_alpha(255, (12.0 * anim) as u8));
                     // индикатор «EQ включён»
                     if self.player.eq.snapshot().enabled {
                         ui.painter().circle_filled(egui::pos2(r.right() - 14.0, r.center().y), 3.5, GREEN);
@@ -1064,13 +1087,14 @@ impl MusicApp {
         let sel = ui.ctx().animate_value_with_time(Id::new(("pl_sel", id)), if selected { 1.0 } else { 0.0 }, 0.2);
         let bg_a = 11.0 * hov + 10.0 * sel;
         if bg_a > 0.5 {
-            ui.painter().rect_filled(rect, Rounding::same(10.0), rgba(255, 255, 255, bg_a as u8));
+            ui.painter().rect_filled(rect, Rounding::same(10.0), gray_alpha(255, bg_a as u8));
         }
         // мини-обложка с градиентом по имени
         let art = Rect::from_min_size(egui::pos2(rect.left() + 4.0, rect.center().y - 15.0), Vec2::splat(30.0));
-        let (c1, c2) = playlist_colors(name);
-        vgrad(ui.painter(), art, Rounding::same(8.0), vec![(0.0, c1), (1.0, c2)]);
-        ui.painter().text(art.center(), Align2::CENTER_CENTER, ic::MUSIC, icon_id(13.0), rgba(0, 0, 0, 160));
+        let cover = self.playlist(id).and_then(|p| artwork::playlist_cover(p.artwork.as_deref(), &p.tracks));
+        if ui.is_rect_visible(art) {
+            self.paint_cover(ui.painter(), art, 8.0, cover.as_deref(), playlist_colors(name), 1.0);
+        }
         let title = Rect::from_min_max(row.min + egui::vec2(44.0, 5.0), egui::pos2(row.right()-5.0,row.top()+23.0));
         fit_text(ui.painter(), title, name, 12.5, lerp_col(SUBTLE,TEXT,sel));
         fit_text(ui.painter(), title.translate(egui::vec2(0.0,17.0)), &format!("{n} треков"), 10.0, SUBTLE);
@@ -1093,7 +1117,7 @@ impl MusicApp {
         let sel = ui.ctx().animate_value_with_time(Id::new(("nav_sel", label)), if selected { 1.0 } else { 0.0 }, 0.2);
         let bg_a = 12.0 * hov + 10.0 * sel;
         if bg_a > 0.5 {
-            ui.painter().rect_filled(rect, Rounding::same(10.0), rgba(255, 255, 255, bg_a as u8));
+            ui.painter().rect_filled(rect, Rounding::same(10.0), gray_alpha(255, bg_a as u8));
         }
         if sel > 0.01 {
             let bar = Rect::from_center_size(egui::pos2(rect.left() + 2.0, rect.center().y), Vec2::new(3.0, 20.0 * sel));
@@ -1187,7 +1211,7 @@ impl MusicApp {
         egui::ScrollArea::vertical().id_salt("about-scroll").show(ui, |ui| {
             let width = ui.available_width().min(600.0);
             ui.allocate_ui_with_layout(egui::vec2(width, 0.0), Layout::top_down(egui::Align::Min), |ui| {
-                ui.label(RichText::new("GNEVIFY — музыкальный плеер. «Моя волна» и «Миксы дня» подбирают музыку по твоим лайкам, сохранённым трекам и прослушиваниям.").color(SUBTLE).size(16.0));
+                ui.label(RichText::new("GNEVIFY — музыкальный плеер с каталогом SoundCloud. «Моя волна» и «Миксы дня» подбирают музыку по твоим лайкам, сохранённым трекам и прослушиваниям.").color(SUBTLE).size(16.0));
                 ui.add_space(8.0);
                 ui.label(RichText::new("Лайки, плейлисты и история хранятся на этом устройстве. Для поиска и прослушивания нужен интернет.").color(SUBTLE).size(14.0));
                 ui.add_space(24.0);
@@ -1272,7 +1296,8 @@ impl MusicApp {
         let (primary, right_top, right_bottom) = dashboard_layout(area);
         let p = ui.painter().clone();
         textured(&p,primary,22.0,art,fx.alpha);
-        p.rect_stroke(primary.shrink(0.5),22.0,Stroke::new(1.0_f32,fade_col(line(),fx.alpha)));
+        glass(&p, primary, Rounding::same(22.0), fx.alpha);
+        p.rect_stroke(primary.shrink(1.5), 22.0, Stroke::new(1.0_f32, fade_col(gray_alpha(0, 130), fx.alpha)));
         let x = primary.left()+24.0;
         p.text(egui::pos2(x, primary.top()+27.0),Align2::LEFT_TOP,
             if self.player.endless && self.player.current().is_some() {"СЕЙЧАС ИГРАЕТ"} else {"РАДИО"},FontId::proportional(11.0),fade_col(SUBTLE,fx.alpha));
@@ -1332,7 +1357,7 @@ impl MusicApp {
     }
 
     fn view_search(&mut self, ui: &mut egui::Ui, fx: &Fx) {
-        Self::page_header(ui, fx, "Поиск", "Треки и публичные плейлисты");
+        Self::page_header(ui, fx, "Поиск", "Треки и публичные плейлисты SoundCloud");
         ui.add_space(16.0);
 
         let width = ui.available_width().min(850.0);
@@ -1421,7 +1446,10 @@ impl MusicApp {
                 action.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button,true,&item.title));
                 let hover = ui.ctx().animate_bool_with_time(action.id.with("hover"),action.hovered() || action.has_focus(),0.15);
                 ui.painter().rect_filled(r,11.0,fade_col(Color32::from_gray(17+(11.0*hover) as u8),fx.alpha));
-                ui.painter().text(r.left_center()+egui::vec2(25.0,0.0),Align2::CENTER_CENTER,ic::MUSIC,icon_id(18.0),SUBTLE);
+                let cover = Rect::from_center_size(r.left_center() + egui::vec2(25.0, 0.0), Vec2::splat(36.0));
+                if ui.is_rect_visible(cover) {
+                    self.paint_cover(ui.painter(), cover, 9.0, item.artwork.as_deref(), playlist_colors(&item.title), fx.alpha);
+                }
                 let first = Rect::from_min_max(r.min+egui::vec2(49.0,4.0),egui::pos2(r.right()-30.0,r.top()+30.0));
                 fit_text(ui.painter(),first,&item.title,15.0,TEXT);
                 fit_text(ui.painter(),first.translate(egui::vec2(0.0,23.0)),&format!("{} · {} треков",item.author,item.count),12.0,SUBTLE);
@@ -1463,8 +1491,17 @@ impl MusicApp {
             return;
         }
         let Some(page) = self.remote_page.as_ref() else { ui.spinner(); return; };
-        let (title, subtitle, tracks) = (page.title.clone(), page.subtitle.clone(), page.tracks.clone());
-        Self::page_header(ui,fx,&title,&subtitle);
+        let (title, subtitle, tracks, artwork) = (page.title.clone(), page.subtitle.clone(), page.tracks.clone(), page.artwork.clone());
+        if matches!(self.remote_target, Some(RemoteTarget::Playlist(_))) {
+            let art = artwork::playlist_cover(artwork.as_deref(), &tracks);
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(66.0), Sense::hover());
+                self.paint_cover(ui.painter(), rect, 14.0, art.as_deref(), playlist_colors(&title), fx.alpha);
+                ui.vertical(|ui| Self::page_header(ui,fx,&title,&subtitle));
+            });
+        } else {
+            Self::page_header(ui,fx,&title,&subtitle);
+        }
         ui.add_space(14.0);
         if tracks.is_empty() {
             ui.label(RichText::new("Нет доступных треков для воспроизведения.").color(SUBTLE));
@@ -1476,7 +1513,7 @@ impl MusicApp {
         if matches!(self.remote_target,Some(RemoteTarget::Playlist(_))) {
             let save = Rect::from_min_size(play.right_top()+egui::vec2(10.0,0.0),egui::vec2(178.0,36.0));
             if control(ui,save,"Сохранить в медиатеку",None,false,true,fx.alpha).clicked() {
-                self.store_imported_playlist(title,tracks,0);
+                self.store_imported_playlist(title,tracks,0, artwork);
                 return;
             }
         }
@@ -1507,8 +1544,8 @@ impl MusicApp {
 
     // ---- страница плейлиста ----
     fn view_playlist(&mut self, ui: &mut egui::Ui, fx: &Fx, id: u64) {
-        let (name, count, pl_tracks) = match self.playlist(id) {
-            Some(p) => (p.name.clone(), p.tracks.len(), p.tracks.clone()),
+        let (name, count, pl_tracks, art) = match self.playlist(id) {
+            Some(p) => (p.name.clone(), p.tracks.len(), p.tracks.clone(), artwork::playlist_cover(p.artwork.as_deref(), &p.tracks)),
             None => {
                 Self::page_header(ui, fx, "Плейлист", "не найден");
                 return;
@@ -1518,21 +1555,16 @@ impl MusicApp {
         // ---- hero плейлиста ----
         let (hr, _) = ui.allocate_exact_size(Vec2::new(w, 164.0), Sense::hover());
         let (c1, c2) = playlist_colors(&name);
-        ui.painter().rect_filled(hr, Rounding::same(16.0), fade_col(CARD, fx.alpha));
-        hgrad(ui.painter(), hr, Rounding::same(16.0), vec![
-            (0.0, fade_col(c2, 0.5 * fx.alpha)),
-            (1.0, fade_col(rgba(0, 0, 0, 0), fx.alpha)),
-        ]);
-        ui.painter().rect_stroke(hr, Rounding::same(16.0), Stroke::new(1.0_f32, fade_col(line(), fx.alpha)));
+        lens(ui.painter(), hr, 20.0, fx.alpha);
+
         // обложка плейлиста
         let cover = Rect::from_min_size(egui::pos2(hr.left() + 26.0, hr.center().y - 54.0), Vec2::splat(108.0));
         soft_shadow(ui.painter(), cover, Rounding::same(14.0), fx.alpha);
-        vgrad(ui.painter(), cover, Rounding::same(14.0), vec![(0.0, fade_col(c1, fx.alpha)), (1.0, fade_col(c2, fx.alpha))]);
-        ui.painter().text(cover.center(), Align2::CENTER_CENTER, ic::MUSIC, icon_id(44.0), fade_col(rgba(0, 0, 0, 150), fx.alpha));
+        self.paint_cover(ui.painter(), cover, 16.0, art.as_deref(), (c1, c2), fx.alpha);
         // заголовок
-        ui.painter().text(egui::pos2(hr.left() + 160.0, hr.top() + 28.0), Align2::LEFT_TOP, "ПЛЕЙЛИСТ", FontId::proportional(10.5), fade_col(rgba(255, 255, 255, 140), fx.alpha));
+        ui.painter().text(egui::pos2(hr.left() + 160.0, hr.top() + 28.0), Align2::LEFT_TOP, "ПЛЕЙЛИСТ", FontId::proportional(10.5), fade_col(gray_alpha(255, 140), fx.alpha));
         fit_text(ui.painter(),Rect::from_min_max(hr.min+egui::vec2(160.0,44.0),egui::pos2(hr.right()-24.0,hr.top()+88.0)),&name,30.0,fade_col(TEXT,fx.alpha));
-        ui.painter().text(egui::pos2(hr.left() + 160.0, hr.bottom() - 32.0), Align2::LEFT_CENTER, format!("{} треков", count), FontId::proportional(12.0), fade_col(SUBTLE, fx.alpha));
+        ui.painter().text(egui::pos2(hr.left() + 160.0, hr.bottom() - 32.0), Align2::LEFT_CENTER, format!("{} треков \u{2022} SoundCloud", count), FontId::proportional(12.0), fade_col(SUBTLE, fx.alpha));
 
         ui.add_space(10.0);
         let (bar, _) = ui.allocate_exact_size(Vec2::new(w, 54.0), Sense::hover());
@@ -1569,14 +1601,14 @@ impl MusicApp {
         let gh = galley.rect.height();
         let h = (gh + 26.0).max(58.0);
         let (r, _) = ui.allocate_exact_size(Vec2::new(max_w, h), Sense::hover());
-        ui.painter().rect_filled(r, Rounding::same(12.0), fade_col(rgba(220, 220, 220, 22), fx.alpha));
-        ui.painter().rect_stroke(r, Rounding::same(12.0), Stroke::new(1.0_f32, fade_col(rgba(220, 220, 220, 55), fx.alpha)));
+        ui.painter().rect_filled(r, Rounding::same(12.0), fade_col(gray_alpha(220, 22), fx.alpha));
+        ui.painter().rect_stroke(r, Rounding::same(12.0), Stroke::new(1.0_f32, fade_col(gray_alpha(220, 55), fx.alpha)));
         ui.painter().text(egui::pos2(r.left() + 22.0, r.center().y), Align2::CENTER_CENTER, ic::ALERT, icon_id(15.0), fade_col(RED, fx.alpha));
         ui.painter().galley(egui::pos2(r.left() + 46.0, r.center().y - gh / 2.0), galley, TEXT);
         let btn = Rect::from_min_max(egui::pos2(r.right() - 116.0, r.center().y - 17.0), egui::pos2(r.right() - 12.0, r.center().y + 17.0));
         let bresp = ui.interact(btn, Id::new("err_retry"), Sense::click());
         let ba = ui.ctx().animate_value_with_time(Id::new("err_retry_a"), if bresp.hovered() { 1.0 } else { 0.0 }, 0.13);
-        ui.painter().rect_filled(btn, Rounding::same(17.0), fade_col(rgba(220, 220, 220, (38.0 + 45.0 * ba) as u8), fx.alpha));
+        ui.painter().rect_filled(btn, Rounding::same(17.0), fade_col(gray_alpha(220, (38.0 + 45.0 * ba) as u8), fx.alpha));
         ui.painter().text(btn.center(), Align2::CENTER_CENTER, "Повторить", FontId::proportional(12.5), fade_col(lerp_col(RED, TEXT, ba * 0.4), fx.alpha));
         bresp.clicked()
     }
@@ -1604,7 +1636,7 @@ impl MusicApp {
         let (rect,_) = ui.allocate_exact_size(egui::vec2(ui.available_width(),56.0),Sense::hover());
         if !ui.is_rect_visible(rect) { return; }
         let center = rect.center();
-        let title_right = rect.right()-214.0;
+        let title_right = rect.right()-254.0;
         let play_hit = Rect::from_min_max(rect.min,egui::pos2(title_right,rect.top()+28.0));
         let number_hit = Rect::from_min_max(egui::pos2(rect.left(),rect.top()+28.0),egui::pos2(rect.left()+50.0,rect.bottom()));
         let number_play = ui.interact(number_hit,id.with("number"),Sense::click());
@@ -1615,10 +1647,14 @@ impl MusicApp {
         let highlight = ui.ctx().animate_bool_with_time(id.with("row"),hovered,0.14);
         let painter = ui.painter().clone();
         painter.rect_filled(rect,11.0,fade_col(Color32::from_gray(if current {35} else {16+(10.0*highlight) as u8}),fx.alpha));
-        painter.text(egui::pos2(rect.left()+25.0,center.y),Align2::CENTER_CENTER,
-            if current {ic::WAVEFORM.to_owned()} else if hovered {ic::PLAY.to_owned()} else {(i+1).to_string()},
-            if hovered || current { icon_id(18.0) } else { FontId::monospace(11.0) },fade_col(SUBTLE,fx.alpha));
-        let text = Rect::from_min_max(rect.min+egui::vec2(52.0,7.0),egui::pos2(rect.right()-214.0,rect.top()+28.0));
+        let cover = Rect::from_center_size(egui::pos2(rect.left() + 25.0, center.y), Vec2::splat(36.0));
+        self.paint_cover(&painter, cover, 8.0, track.artwork.as_deref(), track_colors(track), fx.alpha);
+        if hovered || current {
+            painter.rect_filled(cover, 8.0, fade_col(gray_alpha(10, 175), fx.alpha));
+            painter.text(cover.center(), Align2::CENTER_CENTER, if current { ic::WAVEFORM } else { ic::PLAY },
+                icon_id(18.0), fade_col(TEXT, fx.alpha));
+        }
+        let text = Rect::from_min_max(rect.min+egui::vec2(52.0,7.0),egui::pos2(title_right,rect.top()+28.0));
         fit_text(&painter,text,&track.title,14.0,fade_col(TEXT,fx.alpha));
         let artist = Rect::from_min_max(rect.min+egui::vec2(52.0,28.0),egui::pos2(title_right,rect.bottom()-4.0));
         let open_artist = ui.interact(artist,id.with("artist"),Sense::click());
@@ -1629,7 +1665,7 @@ impl MusicApp {
             self.open_artist(track);
         }
         if let Some(meta) = self.player.meta_of(track) {
-            let pill = Rect::from_center_size(egui::pos2(rect.right()-170.0,center.y),egui::vec2(74.0,22.0));
+            let pill = Rect::from_center_size(egui::pos2(rect.right()-211.0,center.y),egui::vec2(74.0,22.0));
             glass(&painter,pill,Rounding::same(11.0),fx.alpha);
             let details = if meta.bpm > 0.0 {format!("{} · {}",meta.camelot(),meta.bpm.round() as u32)} else {meta.camelot()};
             painter.text(pill.center(),Align2::CENTER_CENTER,details,FontId::monospace(10.0),fade_col(TEXT,fx.alpha));
@@ -1639,17 +1675,16 @@ impl MusicApp {
             let heart = Rect::from_center_size(egui::pos2(rect.right()-108.0,center.y),Vec2::splat(29.0));
             if control(ui,heart,if liked {"Убрать из любимых"} else {"Добавить в любимые"},Some(if liked {ic::HEART} else {ic::HEART_O}),false,true,fx.alpha).clicked() { self.toggle_like(track); }
             let action = heart.translate(egui::vec2(35.0,0.0));
-            match self.view {
-                View::Playlist(id) => {
-                    if control(ui,action,"Убрать из плейлиста",Some(ic::CLOSE),false,true,fx.alpha).clicked() { self.remove_from_playlist(id,&track.full_id()); }
-                }
-                _ => {
-                    if control(ui,action,"Добавить в плейлист",Some(ic::PLUS),false,true,fx.alpha).clicked() {
-                        self.add_menu = Some((track.full_id(),action.center()));
-                        self.add_menu_frame = ui.ctx().cumulative_pass_nr();
-                    }
+            if control(ui,action,"Добавить в плейлист",Some(ic::PLUS),false,true,fx.alpha).clicked() {
+                self.open_add_menu(ui.ctx(), track, action.center());
+            }
+            if let View::Playlist(id) = self.view {
+                let remove = heart.translate(egui::vec2(-35.0, 0.0));
+                if control(ui,remove,"Убрать из плейлиста",Some(ic::CLOSE),false,true,fx.alpha).clicked() {
+                    self.remove_from_playlist(id,&track.full_id());
                 }
             }
+
         });
         painter.text(egui::pos2(rect.right()-13.0,center.y),Align2::RIGHT_CENTER,fmt_secs(track.duration),FontId::monospace(11.0),fade_col(SUBTLE,fx.alpha));
         if play.clicked() || number_play.clicked() {
@@ -1659,31 +1694,16 @@ impl MusicApp {
     }
 
     // ---- попап «добавить в плейлист» ----
+    fn open_add_menu(&mut self, ctx: &egui::Context, track: &Track, anchor: Pos2) {
+        self.add_menu = Some((track.clone(), anchor));
+        self.add_menu_frame = ctx.cumulative_pass_nr();
+    }
+
     fn draw_add_menu(&mut self, ctx: &egui::Context) {
-        let (full_id, anchor) = match self.add_menu.clone() {
-            Some(x) => x,
-            None => return,
-        };
-        // трек по full_id ищем в конфиге (liked/playlists) или волне
-        let track = self
-            .config
-            .liked
-            .iter()
-            .chain(self.config.playlists.iter().flat_map(|p| p.tracks.iter()))
-            .chain(self.wave_list.iter())
-            .chain(self.search_results.iter())
-            .chain(self.daily.iter().flat_map(|d|d.mixes.iter()).flat_map(|m|m.tracks.iter()))
-            .chain(self.remote_page.iter().flat_map(|p|p.tracks.iter()))
-            .find(|t| t.full_id() == full_id)
-            .cloned();
-        let track = match track {
-            Some(t) => t,
-            None => {
-                self.add_menu = None;
-                return;
-            }
-        };
-        let pls = self.config.playlists.clone();
+        let Some((track, anchor)) = self.add_menu.clone() else { return; };
+        let pls: Vec<_> = self.config.playlists.iter().map(|p| {
+            (p.id, trunc(&p.name, 25), p.tracks.iter().any(|entry| entry.id == track.id))
+        }).collect();
         let list_height = (pls.len() as f32 * 36.0).min(234.0);
         let h = 90.0 + list_height;
         let w = 250.0;
@@ -1702,9 +1722,7 @@ impl MusicApp {
             .interactable(true)
             .show(ctx, |ui| {
                 let (r, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
-                soft_shadow(ui.painter(), r, Rounding::same(14.0), 1.0);
-                ui.painter().rect_filled(r, Rounding::same(14.0), CARD);
-                ui.painter().rect_stroke(r, Rounding::same(14.0), Stroke::new(1.0_f32, line()));
+                lens(ui.painter(), r, 16.0, 1.0);
                 ui.painter().text(egui::pos2(r.left() + 16.0, r.top() + 16.0), Align2::LEFT_CENTER, "ДОБАВИТЬ В ПЛЕЙЛИСТ", FontId::proportional(10.0), SUBTLE);
                 let list = Rect::from_min_size(r.min+egui::vec2(12.0,33.0),egui::vec2(w-24.0,list_height));
                 if list_height > 0.0 {
@@ -1712,10 +1730,9 @@ impl MusicApp {
                         ui.set_clip_rect(list.intersect(ui.clip_rect()));
                         egui::ScrollArea::vertical().max_height(list_height).show(ui,|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
-                            for pl in &pls {
-                                let name = trunc(&pl.name,25);
+                            for (id, name, already_added) in &pls {
                                 let (row,_) = ui.allocate_exact_size(egui::vec2(ui.available_width(),34.0),Sense::hover());
-                                if ui.push_id(pl.id,|ui|control(ui,row,&name,None,false,true,1.0)).inner.clicked() { action = Some(pl.id); }
+                                if ui.push_id(*id, |ui| control(ui, row, name, None, false, !already_added, 1.0)).inner.clicked() { action = Some(*id); }
                             }
                         });
                     });
@@ -1743,13 +1760,24 @@ impl MusicApp {
             self.add_menu = None;
         }
         if create_new {
-            let id = self.create_playlist(&format!("Плейлист {}", self.config.playlists.len() + 1));
-            self.add_to_playlist(id, &track);
+            let name = format!("Плейлист {}", self.config.playlists.len() + 1);
+            self.store_imported_playlist(name, vec![track], 0, None);
             self.add_menu = None;
         }
     }
 
     // ---- нижний плеер-бар: фиксированные зоны (иконка громкости не вылезает) ----
+    fn paint_cover(&mut self, painter: &egui::Painter, rect: Rect, radius: f32, url: Option<&str>, colors: (Color32, Color32), alpha: f32) {
+        if let Some(texture) = self.covers.texture(painter.ctx(), url) {
+            textured(painter, rect, radius, texture, alpha);
+        } else {
+            let (a, b) = colors;
+            vgrad(painter, rect, Rounding::same(radius), vec![(0.0, fade_col(a, alpha)), (1.0, fade_col(b, alpha))]);
+            painter.text(rect.center(), Align2::CENTER_CENTER, ic::MUSIC, icon_id(rect.width() * 0.42), fade_col(TEXT, alpha * 0.84));
+        }
+        painter.rect_stroke(rect.shrink(0.5), radius, Stroke::new(1.0_f32, fade_col(gray_alpha(255, 38), alpha)));
+    }
+
     fn draw_player_bar(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::bottom("transport")
             .exact_height(94.0)
@@ -1757,7 +1785,7 @@ impl MusicApp {
             .show(ctx, |ui| {
                 let (area, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 94.0), Sense::hover());
                 let p = ui.painter().clone();
-                p.hline(area.x_range(), area.top(), Stroke::new(1.0_f32, line()));
+                lens(&p, area.shrink2(egui::vec2(11.0, 5.0)), 24.0, 1.0);
                 let layout = TransportLayout::new(area);
                 let current = self.player.current().cloned();
                 let dur = self.player.duration();
@@ -1766,14 +1794,13 @@ impl MusicApp {
                 let active = current.is_some() && !self.player.downloading && !waiting;
                 let cover = Rect::from_center_size(egui::pos2(area.left() + 46.0, area.center().y), Vec2::splat(48.0));
                 let (a,b) = current.as_ref().map(track_colors).unwrap_or((Color32::from_gray(43), CARD));
-                vgrad(&p, cover, Rounding::same(13.0), vec![(0.0, a), (1.0,b)]);
-                p.text(cover.center(), Align2::CENTER_CENTER, ic::MUSIC, icon_id(22.0), TEXT);
+                self.paint_cover(&p, cover, 13.0, current.as_ref().and_then(|track| track.artwork.as_deref()), (a, b), 1.0);
                 let title = current.as_ref().map(|t| t.title.as_str()).unwrap_or("Сейчас ничего не играет");
                 let artist = if waiting { if self.smart_loading { "Подбираем похожие треки…" } else { "Ищем дальше · повторим автоматически" } }
                     else if self.player.measuring_loudness() { "Измеряем громкость трека…" }
                     else { current.as_ref().map(|t| t.artist.as_str()).unwrap_or("Выберите трек или запустите волну") };
                 let text_left = cover.right() + 13.0;
-                let text_right = layout.timeline.left() - 34.0;
+                let text_right = layout.add.left() - 10.0;
                 fit_text(&p, Rect::from_min_max(egui::pos2(text_left,area.center().y - 18.0), egui::pos2(text_right,area.center().y+1.0)), title, 14.0,TEXT);
                 let recommended=current.as_ref().is_some_and(|t|self.smart_ids.contains(&t.id));
                 let credit=if recommended { format!("Рекомендация · {artist}") } else { artist.to_owned() };
@@ -1805,6 +1832,13 @@ impl MusicApp {
                     self.player.seek(dur.mul_f32(t.min(0.998)));
                     self.listen.reposition(self.player.position());
                 }
+                if control(ui, layout.add, "Добавить текущий трек в плейлист", Some(ic::PLUS), false, current.is_some(), 1.0).clicked()
+                    && let Some(track) = &current {
+                    self.open_add_menu(ctx, track, layout.add.center());
+                }
+                if control(ui, layout.queue, "Очередь воспроизведения", Some(ic::QUEUE), self.queue_open, current.is_some(), 1.0).clicked() {
+                    self.queue_open = !self.queue_open;
+                }
                 if control(ui,layout.eq,"Эквалайзер",Some(ic::TUNE),self.player.eq.snapshot().enabled,true,1.0).clicked() {
                     self.settings_open = false; self.eq_open = !self.eq_open;
                 }
@@ -1823,6 +1857,50 @@ impl MusicApp {
             });
     }
 
+    fn draw_queue_panel(&mut self, ctx: &egui::Context) {
+        let Some(track) = self.player.current().cloned() else { return; };
+        egui::TopBottomPanel::bottom("transport_detail").exact_height(174.0)
+            .frame(egui::Frame::none()).show(ctx, |ui| {
+            let (bounds, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 174.0), Sense::hover());
+            let width = (bounds.width() - 40.0).min(840.0);
+            let r = Rect::from_center_size(bounds.center(), egui::vec2(width, 158.0));
+            lens(ui.painter(), r, 20.0, 1.0);
+            ui.painter().text(r.left_top() + egui::vec2(19.0, 24.0), Align2::LEFT_CENTER, "Очередь воспроизведения", display_font(17.0), TEXT);
+            let close = Rect::from_center_size(r.right_top() + egui::vec2(-24.0, 23.0), Vec2::splat(28.0));
+            if control(ui, close, "Свернуть панель", Some(ic::CLOSE), false, true, 1.0).clicked() {
+                self.queue_open = false;
+            }
+            let content = Rect::from_min_max(r.min + egui::vec2(16.0, 45.0), r.max - egui::vec2(16.0, 10.0));
+            let start = self.player.index.map_or(self.player.queue.len(), |i| i + 1);
+            let tracks: Vec<_> = self.player.queue[start..].to_vec();
+            if tracks.is_empty() {
+                let message = if self.smart_loading { "Подбираем похожие треки…" } else { "В очереди больше нет треков" };
+                ui.painter().text(content.center(), Align2::CENTER_CENTER, message, FontId::proportional(14.0), SUBTLE);
+            }
+            ui.scope_builder(egui::UiBuilder::new().max_rect(content), |ui| {
+                ui.set_clip_rect(content.intersect(ui.clip_rect()));
+                egui::ScrollArea::vertical().id_salt(("queue_dock", self.smart_request, track.id))
+                    .max_height(content.height()).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    for (i, next) in tracks.iter().enumerate() {
+                        let (row, _) = ui.allocate_exact_size(egui::vec2(ui.available_width() - 12.0, 31.0), Sense::hover());
+                        if !ui.is_rect_visible(row) { continue; }
+                        let cover = Rect::from_min_size(row.min + egui::vec2(0.0, 2.0), Vec2::splat(27.0));
+                        self.paint_cover(ui.painter(), cover, 6.0, next.artwork.as_deref(), track_colors(next), 1.0);
+                        let add = Rect::from_center_size(row.right_center() - egui::vec2(15.0, 0.0), Vec2::splat(27.0));
+                        let label = if self.smart_ids.contains(&next.id) {
+                            format!("{} · {}  /  Рекомендация", next.title, next.artist)
+                        } else { format!("{} · {}", next.title, next.artist) };
+                        fit_text(ui.painter(), Rect::from_min_max(row.min + egui::vec2(36.0, 0.0), egui::pos2(add.left() - 8.0, row.bottom())), &label, 13.0, TEXT);
+                        if ui.push_id((i, next.id), |ui| control(ui, add, "Добавить в плейлист", Some(ic::PLUS), false, true, 1.0)).inner.clicked() {
+                            self.open_add_menu(ctx, next, add.center());
+                        }
+                    }
+                });
+            });
+        });
+    }
+
     // ---- ЭКВАЛАЙЗЕР: детальный, как в Яндекс.Музыке ----
     fn draw_eq(&mut self, ctx: &egui::Context) {
         if !self.eq_open {
@@ -1839,7 +1917,7 @@ impl MusicApp {
             .interactable(true)
             .show(ctx, |ui| {
                 let (r, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
-                ui.painter().rect_filled(r, Rounding::ZERO, rgba(0, 0, 0, 150));
+                ui.painter().rect_filled(r, Rounding::ZERO, gray_alpha(0, 150));
                 if resp.clicked() {
                     self.eq_open = false;
                 }
@@ -1879,7 +1957,7 @@ impl MusicApp {
                     }
                     let (xr, xresp) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
                     let xa = ui.ctx().animate_value_with_time(Id::new("eq_close"), if xresp.hovered() { 1.0 } else { 0.0 }, 0.13);
-                    ui.painter().circle_filled(xr.center(), 15.0, rgba(255, 255, 255, (13.0 + 20.0 * xa) as u8));
+                    ui.painter().circle_filled(xr.center(), 15.0, gray_alpha(255, (13.0 + 20.0 * xa) as u8));
                     ui.painter().text(xr.center(), Align2::CENTER_CENTER, ic::CLOSE, icon_id(13.0), lerp_col(SUBTLE, TEXT, xa));
                     if xresp.clicked() {
                         self.eq_open = false;
@@ -1899,7 +1977,7 @@ impl MusicApp {
                     let y = oy_c - db as f32 / 12.0 * (eq_h / 2.0);
                     ui.painter().line_segment(
                         [egui::pos2(ox + 2.0, y), egui::pos2(ox + total_w - 2.0, y)],
-                        Stroke::new(1.0_f32, if db == 0 { rgba(255, 255, 255, 30) } else { rgba(255, 255, 255, 10) }),
+                        Stroke::new(1.0_f32, if db == 0 { gray_alpha(255, 30) } else { gray_alpha(255, 10) }),
                     );
                     ui.painter().text(egui::pos2(ox - 6.0, y), Align2::RIGHT_CENTER, format!("{:+}", db), FontId::proportional(8.5), SUBTLE);
                 }
@@ -1930,7 +2008,7 @@ impl MusicApp {
                     ui.painter().rect_filled(
                         Rect::from_center_size(egui::pos2(cx, oy_c), Vec2::new(tw, eq_h)),
                         Rounding::same(tw / 2.0),
-                        rgba(255, 255, 255, (20.0 + if hov { 16.0 } else { 0.0 }) as u8),
+                        gray_alpha(255, (20.0 + if hov { 16.0 } else { 0.0 }) as u8),
                     );
                     // заполнение от нуля до значения
                     let v = eqd.gains_db[i];
@@ -2013,7 +2091,7 @@ impl MusicApp {
                     let bh = 4.0 + 2.0 * ha;
                     let bar = Rect::from_center_size(r.center(), Vec2::new(r.width(), bh));
                     let v = (eqd.preamp_db + 12.0) / 24.0;
-                    ui.painter().rect_filled(bar, Rounding::same(bh / 2.0), rgba(255, 255, 255, 26));
+                    ui.painter().rect_filled(bar, Rounding::same(bh / 2.0), gray_alpha(255, 26));
                     let fill = Rect::from_min_size(bar.min, Vec2::new(bar.width() * v, bar.height()));
                     hgrad(ui.painter(), fill, Rounding::same(bh / 2.0), vec![(0.0, GREEN_D), (1.0, GREEN)]);
                     ui.painter().circle_filled(egui::pos2(bar.left() + bar.width() * v, bar.center().y), 5.0, Color32::WHITE);
@@ -2079,7 +2157,7 @@ impl MusicApp {
         let base_y = area.bottom() - 14.0;
         let clip = ui.clip_rect().intersect(area);
         let mut mesh = Mesh::default();
-        let fill = rgba(col.r(), col.g(), col.b(), 30);
+        let fill = gray_alpha(col.r(), 30);
         for w in path.windows(2) {
             let a = w[0];
             let b = w[1];
@@ -2102,7 +2180,7 @@ impl MusicApp {
         if on {
             hgrad(ui.painter(), r, Rounding::same(12.0), vec![(0.0, GREEN), (1.0, TEAL)]);
         } else {
-            ui.painter().rect_filled(r, Rounding::same(12.0), rgba(255, 255, 255, 26));
+            ui.painter().rect_filled(r, Rounding::same(12.0), gray_alpha(255, 26));
         }
         let kx = r.left() + 12.0 + anim * (r.width() - 24.0);
         ui.painter().circle_filled(egui::pos2(kx, r.center().y), 9.0, if on { BG } else { Color32::WHITE });
@@ -2131,7 +2209,7 @@ impl MusicApp {
             .interactable(true)
             .show(ctx, |ui| {
                 let (r, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
-                ui.painter().rect_filled(r, Rounding::ZERO, rgba(0, 0, 0, (150.0 * a) as u8));
+                ui.painter().rect_filled(r, Rounding::ZERO, gray_alpha(0, (150.0 * a) as u8));
                 if resp.clicked() {
                     self.settings_open = false;
                 }
@@ -2161,7 +2239,7 @@ impl MusicApp {
                     });
                     let (xr, xresp) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
                     let xa = ui.ctx().animate_value_with_time(Id::new("settings_close"), if xresp.hovered() { 1.0 } else { 0.0 }, 0.13);
-                    ui.painter().circle_filled(xr.center(), 15.0, rgba(255, 255, 255, (13.0 + 20.0 * xa) as u8));
+                    ui.painter().circle_filled(xr.center(), 15.0, gray_alpha(255, (13.0 + 20.0 * xa) as u8));
                     ui.painter().text(xr.center(), Align2::CENTER_CENTER, ic::CLOSE, icon_id(13.0), lerp_col(SUBTLE, TEXT, xa));
                     if xresp.clicked() {
                         self.settings_open = false;
@@ -2203,7 +2281,7 @@ impl MusicApp {
                 let bh = 4.0 + 2.0 * ha;
                 let bar = Rect::from_center_size(sb.center(), Vec2::new(sb.width(), bh));
                 let v = self.player.crossfade / 12.0;
-                ui.painter().rect_filled(bar, Rounding::same(bh / 2.0), rgba(255, 255, 255, 26));
+                ui.painter().rect_filled(bar, Rounding::same(bh / 2.0), gray_alpha(255, 26));
                 hgrad(ui.painter(), Rect::from_min_size(bar.min, Vec2::new(bar.width() * v.max(0.005), bar.height())), Rounding::same(bh / 2.0), vec![(0.0, GREEN_D), (1.0, GREEN)]);
                 ui.painter().circle_filled(egui::pos2(bar.left() + bar.width() * v, bar.center().y), 5.0, Color32::WHITE);
                 if sresp.clicked() || sresp.dragged() {
@@ -2234,7 +2312,7 @@ impl MusicApp {
 
                 // ---- ПОДКЛЮЧЕНИЕ ----
                 ui.add_space(16.0);
-                ui.label(RichText::new("МУЗЫКАЛЬНЫЙ КАТАЛОГ").size(10.5).color(SUBTLE));
+                ui.label(RichText::new("SOUNDCLOUD").size(10.5).color(SUBTLE));
                 ui.add_space(8.0);
                 ui.label(RichText::new("client_id (необязательно)").strong().size(13.5).color(TEXT));
                 ui.add_space(6.0);
@@ -2284,7 +2362,7 @@ impl MusicApp {
         if on {
             hgrad(ui.painter(), r, Rounding::same(12.0), vec![(0.0, GREEN), (1.0, TEAL)]);
         } else {
-            ui.painter().rect_filled(r, Rounding::same(12.0), rgba(255, 255, 255, 26));
+            ui.painter().rect_filled(r, Rounding::same(12.0), gray_alpha(255, 26));
         }
         let kx = r.left() + 12.0 + anim * (r.width() - 24.0);
         ui.painter().circle_filled(egui::pos2(kx, r.center().y), 9.0, if on { BG } else { Color32::WHITE });
@@ -2359,8 +2437,12 @@ impl eframe::App for MusicApp {
         self.player.tick();
         self.service_smart();
 
+        let close_detail = ctx.input(|i| i.key_pressed(egui::Key::Escape))
+            && self.add_menu.is_none() && !self.settings_open && !self.eq_open && !self.import_open
+            && self.pending_delete.is_none() && self.queue_open;
+        if close_detail { self.queue_open = false; }
         let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
-        if ctx.input(|i| i.key_pressed(egui::Key::F11) || (fullscreen && i.key_pressed(egui::Key::Escape) && !self.settings_open && !self.eq_open && self.add_menu.is_none())) {
+        if ctx.input(|i| i.key_pressed(egui::Key::F11) || (fullscreen && !close_detail && i.key_pressed(egui::Key::Escape) && !self.settings_open && !self.eq_open && self.add_menu.is_none())) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fullscreen));
         }
         Self::paint_ambient(ctx);
@@ -2370,7 +2452,9 @@ impl eframe::App for MusicApp {
             self.paint_intro(ctx, intro_elapsed);
             return;
         }
+        self.covers.poll(ctx);
         self.draw_player_bar(ctx);
+        if self.queue_open { self.draw_queue_panel(ctx); }
         self.draw_sidebar(ctx);
         self.draw_content(ctx);
         self.draw_add_menu(ctx);
@@ -2391,6 +2475,8 @@ impl eframe::App for MusicApp {
 
 struct TransportLayout {
     timeline: Rect,
+    add: Rect,
+    queue: Rect,
     eq: Rect,
     mute: Rect,
     volume: Rect,
@@ -2401,8 +2487,11 @@ impl TransportLayout {
         let center = area.center();
         let volume_start = area.right() - 150.0;
         let center_width = (area.width() - 570.0).clamp(120.0, 500.0);
+        let timeline = Rect::from_center_size(egui::pos2(center.x, area.top() + 72.0), egui::vec2(center_width, 22.0));
         Self {
-            timeline: Rect::from_center_size(egui::pos2(center.x, area.top() + 72.0), egui::vec2(center_width, 22.0)),
+            timeline,
+            add: Rect::from_center_size(egui::pos2(timeline.left() - 75.0, area.center().y - 6.0), Vec2::splat(32.0)),
+            queue: Rect::from_center_size(egui::pos2(volume_start - 108.0, center.y), Vec2::splat(32.0)),
             eq: Rect::from_center_size(egui::pos2(volume_start - 68.0, center.y), Vec2::splat(36.0)),
             mute: Rect::from_center_size(egui::pos2(volume_start - 27.0, center.y), Vec2::splat(36.0)),
             volume: Rect::from_min_size(egui::pos2(volume_start, center.y - 12.0), egui::vec2(84.0, 24.0)),
@@ -2437,8 +2526,7 @@ fn fit_text(painter: &egui::Painter, rect: Rect, text: &str, size: f32, color: C
 }
 
 fn dashboard_card(painter: &egui::Painter, rect: Rect, alpha: f32) {
-    vgrad(painter,rect,Rounding::same(20.0),vec![(0.0,fade_col(Color32::from_gray(34),alpha)),(1.0,fade_col(Color32::from_gray(19),alpha))]);
-    painter.rect_stroke(rect.shrink(0.5),20.0,Stroke::new(1.0_f32,fade_col(line(),alpha)));
+    lens(painter, rect, 20.0, alpha);
 }
 
 fn control(ui: &egui::Ui, r: Rect, label: &str, icon: Option<&str>, primary: bool, enabled: bool, alpha: f32) -> egui::Response {
@@ -2452,7 +2540,7 @@ fn control(ui: &egui::Ui, r: Rect, label: &str, icon: Option<&str>, primary: boo
     let gray = |v: f32| fade_col(Color32::from_gray((v+offset).clamp(0.0,255.0) as u8), alpha * if enabled {1.0} else {0.48});
     let rounding = Rounding::same(r.height().min(r.width()) * 0.5);
     vgrad(ui.painter(),r,rounding,vec![(0.0,gray(base.0)),(1.0,gray(base.1))]);
-    ui.painter().rect_stroke(r.shrink(0.5),rounding,Stroke::new(1.0_f32,fade_col(rgba(255,255,255,38),alpha)));
+    ui.painter().rect_stroke(r.shrink(0.5),rounding,Stroke::new(1.0_f32,fade_col(gray_alpha(255, 38),alpha)));
     let color = fade_col(if primary { BG } else { TEXT }, alpha * if enabled {1.0} else {0.48});
     ui.painter().text(r.center(),Align2::CENTER_CENTER,icon.unwrap_or(label),
         if icon.is_some() {icon_id(19.0)} else {FontId::proportional(12.5)},color);
@@ -2536,6 +2624,20 @@ mod layout_tests {
         }
     }
     #[test]
+    fn transport_save_and_queue_have_independent_targets() {
+        for width in [900.0, 1240.0, 1920.0] {
+            let area = Rect::from_min_size(Pos2::ZERO, egui::vec2(width, 94.0));
+            let layout = TransportLayout::new(area);
+            for button in [layout.add, layout.queue] {
+                assert!(area.contains_rect(button));
+                for other in [layout.timeline, layout.eq, layout.mute, layout.volume] {
+                    assert!(!button.intersects(other));
+                }
+            }
+            assert!(!layout.queue.intersects(layout.add));
+        }
+    }
+    #[test]
     fn transport_controls_inside_window_at_supported_sizes() {
         for width in [900.0, 1024.0, 1240.0, 1920.0] {
             let area = Rect::from_min_size(egui::pos2(70.0,700.0),egui::vec2(width,94.0));
@@ -2595,14 +2697,37 @@ fn hgrad_impl(painter: &egui::Painter, rect: Rect, rounding: Rounding, stops: Ve
 
 /// «Стекло»: полупрозрачная заливка + блик сверху + обводка.
 fn glass(painter: &egui::Painter, rect: Rect, rounding: Rounding, a: f32) {
-    vgrad(painter, rect, rounding, vec![(0.0, fade_col(rgba(255,255,255,26), a)),
-        (1.0, fade_col(rgba(255,255,255,10), a))]);
-    painter.rect_stroke(rect.shrink(0.5), rounding, Stroke::new(1.0_f32, fade_col(rgba(255,255,255,35), a)));
+    vgrad(painter, rect, rounding, vec![(0.0, fade_col(gray_alpha(255, 26), a)),
+        (1.0, fade_col(gray_alpha(255, 10), a))]);
+    painter.rect_stroke(rect.shrink(0.5), rounding, Stroke::new(1.0_f32, fade_col(gray_alpha(255, 35), a)));
+}
+
+fn lens(painter: &egui::Painter, rect: Rect, radius: f32, a: f32) {
+    let radius = Rounding::same(radius);
+    soft_shadow(painter, rect, radius, a * 0.75);
+    painter.rect_filled(rect, radius, fade_col(gray_alpha(16, 195), a));
+    vgrad(painter, rect, radius, vec![
+        (0.0, fade_col(gray_alpha(210, 20), a)),
+        (0.38, fade_col(gray_alpha(210, 5), a)),
+        (1.0, fade_col(gray_alpha(148, 6), a)),
+    ]);
+    painter.rect_stroke(rect.shrink(0.55), radius, Stroke::new(1.0_f32, fade_col(gray_alpha(224, 30), a)));
+    painter.rect_stroke(rect.shrink(1.65), radius, Stroke::new(1.0_f32, fade_col(gray_alpha(0, 132), a)));
+    let mut rim = Mesh::default();
+    for (portion, opacity) in [(0.05, 0), (0.16, 34), (0.34, 12), (0.74, 0), (0.88, 17), (0.96, 0)] {
+        let x = rect.left() + rect.width() * portion;
+        for y in [rect.top() + 1.0, rect.top() + 2.0] {
+            rim.colored_vertex(egui::pos2(x, y), fade_col(gray_alpha(234, opacity), a));
+        }
+        let n = rim.vertices.len() as u32;
+        if n >= 4 { rim.add_triangle(n-4, n-3, n-2); rim.add_triangle(n-3, n-1, n-2); }
+    }
+    painter.add(Shape::mesh(rim));
 }
 
 fn soft_shadow(painter: &egui::Painter, rect: Rect, rounding: Rounding, a: f32) {
     painter.add(egui::epaint::RectShape::filled(rect.translate(egui::vec2(0.0, 6.0)), rounding,
-        fade_col(rgba(0,0,0,135), a)).with_blur_width(20.0));
+        fade_col(gray_alpha(0, 135), a)).with_blur_width(20.0));
 }
 
 /// Цвета обложки плейлиста: монохромный градиент, вариация светлоты по хешу имени.
@@ -2632,7 +2757,7 @@ fn trunc(s: &str, max_chars: usize) -> String {
 fn ghost_button(ui: &mut egui::Ui, label: &str, w: f32) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 34.0), Sense::click());
     let a = ui.ctx().animate_value_with_time(Id::new(("ghost", label)), if resp.hovered() { 1.0 } else { 0.0 }, 0.13);
-    ui.painter().rect_filled(r, Rounding::same(17.0), rgba(255, 255, 255, (13.0 + 20.0 * a) as u8));
+    ui.painter().rect_filled(r, Rounding::same(17.0), gray_alpha(255, (13.0 + 20.0 * a) as u8));
     ui.painter().text(r.center(), Align2::CENTER_CENTER, label, FontId::proportional(12.5), lerp_col(SUBTLE, TEXT, a));
     resp
 }
@@ -2752,6 +2877,10 @@ fn setup_theme(ctx: &egui::Context) {
     v.window_fill = CARD;
     v.extreme_bg_color = CARD;
     v.faint_bg_color = CARD;
+    v.hyperlink_color = SUBTLE;
+    v.warn_fg_color = TEXT;
+    v.error_fg_color = TEXT;
+    v.code_bg_color = CARD;
     v.selection.bg_fill = CARD_H;
     v.selection.stroke = Stroke::new(1.0_f32, GREEN);
     v.widgets.noninteractive.bg_fill = BG;
@@ -2805,7 +2934,7 @@ fn audio_smoke_test() {
         owner_id: 0,
         artist: "smoke".into(),
         title: "smoke".into(),
-        duration: 300,
+        duration: 300, artwork: None,
         url: String::new(),
         sc: None,
     };

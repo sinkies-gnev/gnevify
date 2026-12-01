@@ -1,0 +1,64 @@
+name: Build macOS DMG
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/build-macos.yml
+      - macos/**
+      - ios/web/**
+      - ios/GNEVIFY/SoundCloudRequest.swift
+      - ios/GNEVIFY/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-dmg-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Check out project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check inputs and run unit tests
+        run: |
+          xcodebuild -version
+          plutil -lint Info.plist
+          python3 -B build.py --check
+          python3 -B -m unittest discover -s tests -v
+          node --test tests/test_shell.cjs
+        working-directory: macos
+
+      - name: Build, mount, and smoke-test disk image
+        run: |
+          python3 -B macos/build.py
+          mount_dir="$(mktemp -d "$RUNNER_TEMP/gnevify-dmg.XXXXXX")"
+          trap 'hdiutil detach "$mount_dir" || true; rmdir "$mount_dir" || true' EXIT
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" macos/dist/GNEVIFY-macOS.dmg
+          app="$mount_dir/GNEVIFY.app"
+          test "$(readlink "$mount_dir/Applications")" = /Applications
+          codesign --verify --strict "$app"
+          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/GNEVIFY"
+          python3 - "$app/Contents/MacOS/GNEVIFY" <<'PY'
+          import subprocess
+          import sys
+
+          subprocess.run([sys.argv[1], "--smoke-test"], check=True, timeout=45)
+          PY
+
+      - name: Upload macOS disk image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: GNEVIFY-macOS
+          path: macos/dist/GNEVIFY-macOS.dmg
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

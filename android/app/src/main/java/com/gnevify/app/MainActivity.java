@@ -2,13 +2,19 @@ package com.gnevify.app;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
+import android.content.ServiceConnection;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
 import android.view.DisplayCutout;
 import android.view.View;
 import android.view.ViewGroup;
@@ -28,12 +34,16 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 public final class MainActivity extends Activity {
@@ -45,6 +55,24 @@ public final class MainActivity extends Activity {
     private boolean pageReady;
     private String insetScript;
     private String appliedInsetScript;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final MediaPlaybackService.Controller transportController = this::dispatchTransport;
+    private MediaPlaybackService mediaService;
+    private boolean mediaBound;
+    private WidgetState mediaTrack;
+    private String transportScript;
+    private int documentVersion;
+    private final Runnable sampleTimeline = this::sampleTimeline;
+    private final ServiceConnection mediaConnection = new ServiceConnection() {
+        @Override public void onServiceConnected(ComponentName name, IBinder binder) {
+            if (!ownsWidget() || web == null) return;
+            mediaService = ((MediaPlaybackService.LocalBinder) binder).service();
+            mediaService.attach(transportController);
+            scheduleTimelineSample();
+        }
+
+        @Override public void onServiceDisconnected(ComponentName name) { mediaService = null; }
+    };
 
     private void openDeveloperLink(Uri url) {
         try {
@@ -57,6 +85,9 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         widgetActivity = new WeakReference<>(this);
+        transportScript = readTransportScript();
+        mediaBound = bindService(new Intent(this, MediaPlaybackService.class), mediaConnection,
+                Context.BIND_AUTO_CREATE);
         NowPlayingWidget.stop(this);
         configureEdgeToEdge();
         int background = Color.rgb(10, 10, 10);
@@ -78,6 +109,7 @@ public final class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 pageReady = false;
+                resetTransport();
                 appliedInsetScript = null;
                 if (ownsWidget()) NowPlayingWidget.stop(MainActivity.this);
             }
@@ -99,6 +131,10 @@ public final class MainActivity extends Activity {
                 pageReady = WrapperPolicy.assetPath(url) != null;
                 appliedInsetScript = null;
                 publishInsets();
+                if (isWidgetEntry() && transportScript != null) {
+                    view.evaluateJavascript(transportScript, null);
+                    scheduleTimelineSample();
+                }
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 if (request.isForMainFrame() && request.hasGesture() && WrapperPolicy.isDeveloperLink(request.getUrl().toString())) {
@@ -148,7 +184,11 @@ public final class MainActivity extends Activity {
         web.addJavascriptInterface(new WidgetBridge(widgetState -> runOnUiThread(() -> {
             if (web == widgetView && ownsWidget() && isWidgetEntry()) {
                 NowPlayingWidget.publish(this, widgetState);
+                mediaTrack = widgetState;
+                scheduleTimelineSample();
             }
+        }), () -> runOnUiThread(() -> {
+            if (web == widgetView) scheduleTimelineSample();
         })), "GnevifyWidget");
         setContentView(root);
         root.requestApplyInsets();
@@ -174,6 +214,67 @@ public final class MainActivity extends Activity {
             if (!"true".equals(result)) unavailable.run();
         });
         return true;
+    }
+
+    private String readTransportScript() {
+        try (InputStream in = getAssets().open("transport.js");
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] bytes = new byte[4096];
+            for (int count; (count = in.read(bytes)) != -1;) out.write(bytes, 0, count);
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            android.util.Log.e("GnevifyTransport", "Missing bundled transport adapter", e);
+            return null;
+        }
+    }
+
+    private boolean canControlTransport() {
+        return !isFinishing() && ownsWidget() && pageReady && isWidgetEntry() && mediaService != null;
+    }
+
+    private void scheduleTimelineSample() {
+        if (!canControlTransport()) return;
+        mainHandler.removeCallbacks(sampleTimeline);
+        mainHandler.postDelayed(sampleTimeline, 50);
+    }
+
+    private void sampleTimeline() {
+        if (!canControlTransport() || mediaTrack == null) return;
+        int version = documentVersion;
+        WidgetState snapshot = mediaTrack;
+        web.evaluateJavascript("window.GnevifyAndroidTransport?.sample()", result -> {
+            if (!canControlTransport() || version != documentVersion || snapshot != mediaTrack) return;
+            long position = 0, duration = 0;
+            boolean buffering = false;
+            if (result != null && !"null".equals(result)) {
+                try {
+                    JSONArray timeline = new JSONArray(result);
+                    position = milliseconds(timeline.getDouble(0));
+                    duration = milliseconds(timeline.getDouble(1));
+                    buffering = timeline.getBoolean(2);
+                } catch (JSONException ignored) { /* Publish track metadata without a timeline. */ }
+            }
+            mediaService.update(transportController, snapshot, position, duration, buffering);
+        });
+    }
+
+    private static long milliseconds(double seconds) {
+        return Double.isNaN(seconds) || Double.isInfinite(seconds) || seconds <= 0
+                ? 0 : Math.round(seconds * 1000);
+    }
+
+    private void dispatchTransport(MediaPlaybackService.Command command, long positionMs) {
+        if (!canControlTransport()) return;
+        String wire = command.name().toLowerCase(Locale.ROOT);
+        web.evaluateJavascript("window.GnevifyAndroidTransport?.command(" + jsString(wire)
+                + "," + positionMs / 1000.0 + ")", null);
+    }
+
+    private void resetTransport() {
+        documentVersion++;
+        mediaTrack = null;
+        mainHandler.removeCallbacks(sampleTimeline);
+        if (mediaService != null) mediaService.clear(transportController);
     }
 
     @SuppressWarnings("deprecation")
@@ -336,6 +437,13 @@ public final class MainActivity extends Activity {
     }
 
     private void disposeWebView() {
+        resetTransport();
+        if (mediaService != null) mediaService.detach(transportController);
+        mediaService = null;
+        if (mediaBound) {
+            unbindService(mediaConnection);
+            mediaBound = false;
+        }
         if (web == null) return;
         WebView view = web;
         web = null;

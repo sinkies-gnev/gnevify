@@ -5,8 +5,8 @@ const vm=require('node:vm');
 const read=name=>fs.readFileSync(`${__dirname}/../web/${name}`,'utf8');
 const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
 
-function player({enabled=false,seconds=0,eq=false,normalize=false,pcm=true,antiPhase=false,audioAPI=true,ua='Chrome/130',volumeWorks=true,hls=false}={}){
- const fixtures=[1,2,3].map(id=>({id,title:`Track ${id}`,artist:'Fixture',duration:30}));
+function player({enabled=false,seconds=0,eq=false,normalize=false,pcm=true,antiPhase=false,audioAPI=true,ua='Chrome/130',volumeWorks=true,hls=false,history=[],fixtureTracks=null,discovery=async()=>[],mode=0}={}){
+ const fixtures=fixtureTracks||[1,2,3].map(id=>({id,title:`Track ${id}`,artist:'Fixture',duration:30}));
  class Element {
   constructor(id){this.id=id;this.htmlFor={};this.listeners={};this.dataset={};this.children=[];this.attrs={};this.style={setProperty(){}};this.classList={toggle(){}};this.parentElement=this;this.value=id==='volume'?'1':'0';this.paused=true;this.currentTime=0;this.duration=30;this.readyState=0;this._volume=1;}
   get volume(){return this._volume;}
@@ -24,18 +24,23 @@ function player({enabled=false,seconds=0,eq=false,normalize=false,pcm=true,antiP
   replaceChildren(...kids){this.children=kids;}
   closest(){return this;}
   matches(){return false;}
+  querySelector(){return null;}
+  showModal(){this.open=true;}
+  close(){this.open=false;this.emit('close');}
+  remove(){}
   load(){this.currentTime=0;this.readyState=this.src?4:0;this.ended=false;}
   pause(){this.paused=true;}
   play(){this.playCalls=(this.playCalls||0)+1;if(this.playError)return Promise.reject(this.playError);this.paused=false;this.emit('playing');return Promise.resolve();}
  }
  const elements=new Map();const el=id=>{if(!elements.has(id))elements.set(id,new Element(id));return elements.get(id);};
- const stores=new Map(Object.entries({'gnevify.mix':enabled,'gnevify.normalize':normalize,'gnevify.crossfade':seconds,'gnevify.equalizer':{enabled:eq}}).map(([k,v])=>[k,JSON.stringify(v)]));
+ const stores=new Map(Object.entries({'gnevify.history':history,'gnevify.mode':mode,'gnevify.mix':enabled,'gnevify.normalize':normalize,'gnevify.crossfade':seconds,'gnevify.equalizer':{enabled:eq}}).map(([k,v])=>[k,JSON.stringify(v)]));
  const timers=new Map(),actions={},requests=[],snapshots=[],graphs=[];let serial=0,held;
  const info=id=>({url:`/tone${id}.wav`,hls});
- const context={document:{getElementById:el,querySelectorAll:()=>[],createElement:()=>new Element(''),createElementNS:()=>new Element(''),body:el('body')},navigator:{userAgent:ua,mediaSession:{setActionHandler:(name,fn)=>actions[name]=fn}},localStorage:{getItem:k=>stores.get(k)??null,setItem:(k,v)=>stores.set(k,v)},setTimeout:()=>0,clearTimeout(){},setInterval:fn=>{timers.set(++serial,fn);return serial;},clearInterval:id=>timers.delete(id),Float32Array};
+ const modes=['tracks','playlists','artists'].map(kind=>{const x=new Element(kind);x.dataset.searchKind=kind;return x;});
+ const context={document:{getElementById:el,querySelectorAll:s=>s==='[data-search-kind]'?modes:[],createElement:()=>new Element(''),createElementNS:()=>new Element(''),body:el('body')},navigator:{userAgent:ua,mediaSession:{setActionHandler:(name,fn)=>actions[name]=fn}},localStorage:{getItem:k=>stores.get(k)??null,setItem:(k,v)=>stores.set(k,v)},setTimeout:()=>0,clearTimeout(){},setInterval:fn=>{timers.set(++serial,fn);return serial;},clearInterval:id=>timers.delete(id),Float32Array};
  context.window=context;
  context.GnevifyWidget={update:json=>snapshots.push(JSON.parse(json))};
- context.GnevifyProvider={search:async()=>fixtures,stream(t){requests.push(t.id);return held?.id===t.id?held.wait:Promise.resolve(info(t.id));},groups:async()=>[]};
+ context.GnevifyProvider={search:async()=>fixtures,stream(t){requests.push(t.id);return held?.id===t.id?held.wait:Promise.resolve(info(t.id));},groups:discovery,charts:async()=>{throw Error('chart must not be used in discovery');}};
  if(audioAPI)context.AudioContext=class {
   constructor(){this.state='running';this.sampleRate=48000;this.currentTime=0;this.destination={};}
   createAnalyser(){return {fftSize:8,connect(){},getFloatTimeDomainData(data){data.fill(pcm?(antiPhase?(this.channel===0?.2:this.channel===1?-.2:0):.2):0);}};}
@@ -45,7 +50,7 @@ function player({enabled=false,seconds=0,eq=false,normalize=false,pcm=true,antiP
   createScriptProcessor(){return {connect(){},disconnect(){}};}
  };
  for(const name of ['engine.js','equalizer.js','loudness.js','app.js']){vm.runInNewContext(read(name),context,{filename:name});if(name==='equalizer.js'){const eq=context.GnevifyEQ;context.GnevifyEQ={...eq,createChain:()=>({apply(){}})};}}
- return {el,stores,actions,requests,snapshots,context,graphs,hold(id){let resolve;const wait=new Promise(r=>resolve=r);held={id,wait};return ()=>{held=null;resolve(info(id));};},
+ return {el,stores,actions,requests,snapshots,context,graphs,modes,hold(id){let resolve;const wait=new Promise(r=>resolve=r);held={id,wait};return ()=>{held=null;resolve(info(id));};},
  async start(index=0){el('search-input').value='tone';el('search-form').listeners.submit[0]({preventDefault(){}});await flush();el('search-results').children[0].children[index].children[0].emit('click');await flush();},
  async at(media,time){media.currentTime=time;media.emit('timeupdate');for(const fn of [...timers.values()])fn();await flush();},tick:async()=>{for(const fn of [...timers.values()])fn();await flush();},
  async end(media){media.currentTime=30;media.ended=true;media.paused=true;media.emit('ended');await flush();}};
@@ -195,4 +200,49 @@ test('empty provider configuration fails before making a request',async()=>{
  context.window=context;context.URL=URL;
  vm.runInNewContext(source,context);
  await assert.rejects(()=>context.GnevifyProvider.search('fixture'),/Каталог не настроен/);
+});
+
+
+test('the playing track can be saved directly to a playlist',async()=>{
+ const p=player();await p.start();
+ p.el('now-add').emit('click');
+ const sheet=p.el('body').children.at(-1);
+ assert.equal(sheet.getAttribute('aria-label'),'Добавить в плейлист');
+ const controls=sheet.children[0].children;
+ controls.find(el=>el.placeholder==='Название нового плейлиста').value='Из волны';
+ controls.find(el=>el.textContent==='Создать и добавить').emit('click');
+ assert.equal(JSON.parse(p.stores.get('gnevify.lists'))[0].tracks[0].id,1);
+});
+
+
+test('playlist search opens a detail page without starting playback',async()=>{
+ const p=player();
+ p.context.GnevifyProvider.searchPlaylists=async()=>[{id:7,name:'Night set',count:5}];
+ p.context.GnevifyProvider.playlist=async id=>{assert.equal(id,7);return {id,name:'Night set',tracks:[]};};
+ p.el('search-input').value='night';p.modes[1].emit('click');await flush();
+ const result=p.el('search-results').children[0];assert.equal(result.getAttribute('aria-label'),'Night set');result.emit('click');await flush();
+ assert.equal(p.el('view-playlist').hidden,false);
+ assert.deepEqual(p.requests,[]);
+});
+test('current artist opens a dedicated page without changing playback',async()=>{
+ const p=player();await p.start();
+ p.context.GnevifyProvider.artistTracks=async t=>{assert.equal(t.id,1);return [];};
+ p.el('now-artist').emit('click');await flush();
+ assert.equal(p.el('view-artist').hidden,false);
+ assert.equal(p.el('artist-heading').textContent,'Fixture');
+ assert.deepEqual(p.requests,[1]);
+});
+
+
+test('personal wave rotates its intentional seeds on refresh without using autoplay history',async()=>{
+ const tracks=Array.from({length:7},(_,i)=>({id:i+1,title:`Seed ${i+1}`,artist:`Artist ${i+1}`,genre:'Rap'}));
+ const calls=[];
+ const p=player({history:[{...tracks[0],auto:true},...tracks.slice(1)],discovery:async seeds=>{
+  calls.push(Array.from(seeds,s=>s.id));return Array.from(seeds,seed=>({seed,tracks:[{...seed,id:100+seed.id,title:`Discovery ${seed.id}`,artist:`New ${seed.id}`}]}));
+ }});
+ p.el('wave-refresh').emit('click');await flush();await flush();
+ assert.deepEqual(calls[0],[2,3,4,5,6]);
+ p.el('wave-refresh').emit('click');await flush();await flush();
+ assert.deepEqual(calls[2],[7,2,3,4,5]);
+ assert.ok(calls.every(seeds=>seeds.every(id=>id>=2&&id<=7)));
 });
