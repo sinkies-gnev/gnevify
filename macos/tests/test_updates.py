@@ -1,4 +1,5 @@
 import base64
+import plistlib
 from pathlib import Path
 import tempfile
 import unittest
@@ -11,7 +12,9 @@ class UpdateBuildTests(unittest.TestCase):
     def test_default_build_keeps_mobile_updater_asset_and_has_no_sparkle_feed(self):
         self.assertIn("updater.js", build.WEB_ASSETS)
         config = build.bundle_metadata()
-        self.assertEqual(config["CFBundleShortVersionString"], "1.1.0")
+        with (build.MACOS / "Info.plist").open("rb") as source:
+            self.assertEqual(config["CFBundleShortVersionString"], plistlib.load(source)["CFBundleShortVersionString"])
+        self.assertRegex(config["CFBundleShortVersionString"], r"^[0-9]+\.[0-9]+\.[0-9]+$")
         self.assertNotIn("SUFeedURL", config)
         self.assertNotIn("SUPublicEDKey", config)
 
