@@ -19,6 +19,8 @@ mod wave;
 mod yandex;
 mod spotify;
 #[cfg(windows)]
+mod vk;
+#[cfg(windows)]
 mod updates;
 
 use eframe::egui;
@@ -227,10 +229,23 @@ enum SearchData { Tracks(Vec<Track>), Playlists(Vec<discovery::PlaylistSummary>)
 #[derive(Clone)]
 enum RemoteTarget { Playlist(i64), Author(Box<Track>) }
 
+struct OnlineImport {
+    title: String,
+    tracks: Vec<Track>,
+    skipped: usize,
+    unread: usize,
+}
+
+impl From<(String, Vec<Track>, usize)> for OnlineImport {
+    fn from((title, tracks, skipped): (String, Vec<Track>, usize)) -> Self {
+        Self { title, tracks, skipped, unread: 0 }
+    }
+}
+
 enum ApiMsg {
     SearchResult(u64, Result<SearchData, String>),
     RemoteResult(u64, Result<discovery::RemotePage, String>),
-    ExternalImportResult(Result<(String, Vec<Track>, usize), String>),
+    ExternalImportResult(Result<OnlineImport, String>),
     WaveResult(u64, Result<(Vec<Track>, bool), String>),
     SmartResult(u64, Vec<Track>),
     DailyResult(Result<recommendations::Daily, String>),
@@ -490,9 +505,14 @@ impl MusicApp {
     }
 
     fn store_imported_playlist(&mut self, name: String, tracks: Vec<Track>, skipped: usize, artwork: Option<String>) {
+        self.store_imported_playlist_with_counts(name, tracks, skipped, 0, artwork);
+    }
+
+    fn store_imported_playlist_with_counts(&mut self, name: String, tracks: Vec<Track>, skipped: usize, unread: usize, artwork: Option<String>) {
         let id = self.available_playlist_id();
         let mut message = format!("«{name}» сохранён · {} треков", tracks.len());
         if skipped > 0 { message.push_str(&format!(" · не найдено: {skipped}")); }
+        if unread > 0 { message.push_str(&format!(" · не прочитано: {unread}")); }
         self.config.playlists.push(Playlist { id, name, artwork, tracks });
         if let Err(error) = self.try_save_config() {
             self.config.playlists.pop();
@@ -517,16 +537,20 @@ impl MusicApp {
                     ui.add_space(8.0);
                     ui.separator();
                     ui.add_space(8.0);
-                    ui.label(RichText::new("Яндекс Музыка и Spotify").font(display_font(17.0)));
+                    #[cfg(windows)]
+                    let providers = "Яндекс Музыка, Spotify и VK Музыка";
+                    #[cfg(not(windows))]
+                    let providers = "Яндекс Музыка и Spotify";
+                    ui.label(RichText::new(providers).font(display_font(17.0)));
                     ui.label(RichText::new("Скопируй публичную ссылку через «Поделиться». Совпадения ищем в музыкальном каталоге.").color(SUBTLE));
                     ui.add_space(4.0);
                     let edit = ui.add(egui::TextEdit::singleline(&mut self.import_url)
-                        .hint_text("music.yandex.ru/…  или  open.spotify.com/…").desired_width(390.0));
+                        .hint_text("Публичная ссылка на плейлист").desired_width(390.0));
                     ui.add_space(5.0);
                     online = ui.add_enabled(!self.import_url.trim().is_empty(),egui::Button::new("Импортировать по ссылке")).clicked()
                         || edit.lost_focus() && ui.input(|i|i.key_pressed(egui::Key::Enter));
                 });
-                if self.import_busy { ui.spinner(); ui.label("Ищем совпадения в каталоге…"); }
+                if self.import_busy { ui.spinner(); ui.label("Читаем плейлист и ищем совпадения…"); }
                 if let Some(error) = &self.import_error { ui.label(RichText::new(error).color(RED)); }
             });
         self.import_open = open || self.import_busy;
@@ -544,8 +568,18 @@ impl MusicApp {
         let link = self.import_url.trim().to_owned();
         self.with_soundcloud(move |client| {
             let target = yandex::shared_link(&link).unwrap_or_default();
-            let is_spotify = target.starts_with("spotify:playlist:") || reqwest::Url::parse(&target).ok().and_then(|u|u.host_str().map(str::to_owned)).is_some_and(|h|matches!(h.as_str(), "open.spotify.com"|"spotify.link"|"spoti.fi"));
-            ApiMsg::ExternalImportResult(if is_spotify { spotify::import(client,&target) } else { yandex::import(client,&link) })
+            let url = reqwest::Url::parse(&target).ok();
+            let host = url.as_ref().and_then(reqwest::Url::host_str).unwrap_or_default();
+            #[cfg(windows)]
+            if vk::is_vk_host(host) {
+                return ApiMsg::ExternalImportResult(vk::import(client, &target));
+            }
+            let result = if target.starts_with("spotify:playlist:") || matches!(host, "open.spotify.com" | "spotify.link" | "spoti.fi") {
+                spotify::import(client, &target)
+            } else {
+                yandex::import(client, &link)
+            };
+            ApiMsg::ExternalImportResult(result.map(Into::into))
         });
     }
 
@@ -841,13 +875,15 @@ impl MusicApp {
             ApiMsg::ExternalImportResult(result) => {
                 self.import_busy = false;
                 match result {
-                    Ok((_, tracks, _)) if tracks.is_empty() => {
-                        self.import_error = Some("В каталоге нет точных совпадений. Плейлист не создан.".into());
+                    Ok(OnlineImport { tracks, skipped, unread, .. }) if tracks.is_empty() => {
+                        let mut message = "В каталоге нет точных совпадений. Плейлист не создан.".to_owned();
+                        if unread > 0 { message.push_str(&format!(" Прочитано {skipped}, не прочитано {unread}.")); }
+                        self.import_error = Some(message);
                     }
-                    Ok((title, tracks, skipped)) => {
+                    Ok(OnlineImport { title, tracks, skipped, unread }) => {
                         self.import_open = false;
                         self.import_url.clear();
-                        self.store_imported_playlist(title, tracks, skipped, None);
+                        self.store_imported_playlist_with_counts(title, tracks, skipped, unread, None);
                     }
                     Err(error) => self.import_error = Some(error),
                 }

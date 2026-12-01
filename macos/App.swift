@@ -19,6 +19,7 @@ final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
     private var entry: URL!
     private var generation = 0
     private var requests: [UUID: Task<Void, Never>] = [:]
+    private let vkPlaylist = VKPublicPlaylist()
     private var downloads: [WKDownload: (temporary: URL, destination: URL)] = [:]
     private var runningSmoke = false
 
@@ -54,6 +55,7 @@ final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.addUserScript(WKUserScript(source: shell, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         config.userContentController.add(RequestHandler(self), name: Self.bridgeName)
+        config.userContentController.add(RequestHandler(self), name: VKPublicPlaylist.bridgeName)
         config.userContentController.add(RequestHandler(self), contentWorld: Self.updateWorld, name: Self.updateBridge)
         config.userContentController.addUserScript(WKUserScript(source: notice, injectionTime: .atDocumentEnd,
                                                                forMainFrameOnly: true, in: Self.updateWorld))
@@ -142,6 +144,7 @@ final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
                     try await SmokeTest.capture(in: browser, to: URL(fileURLWithPath: path))
                 }
                 try await SmokeTest.updateNotice(in: browser, world: Self.updateWorld)
+                try await SmokeTest.vkPlaylist(in: browser)
                 try await SmokeTest.run(in: browser)
                 print("GNEVIFY smoke test passed: player loaded, bridge replied, playlist persisted across reload, audio advanced, update notice worked.")
                 exit(0)
@@ -173,6 +176,7 @@ final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
     }
 
     private func resetRequests() {
+        vkPlaylist.cancel()
         generation += 1
         for request in requests.values { request.cancel() }
         requests.removeAll()
@@ -184,7 +188,18 @@ final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
             if !smoke, updatePageReady, message.body as? String == "open" { updates.openSparkle() }
             return
         }
-        guard message.name == Self.bridgeName, let body = message.body as? [String: Any], let id = body["id"] as? String, id.utf8.count <= 64 else { return }
+        guard let body = message.body as? [String: Any], let id = body["id"] as? String,
+              id.utf8.count <= 64 else { return }
+        if message.name == VKPublicPlaylist.bridgeName {
+            guard !id.isEmpty else { return }
+            let current = generation
+            vkPlaylist.start(body["url"]) { [weak self] status, text in
+                guard let self, self.generation == current else { return }
+                self.reply(id, status, text)
+            }
+            return
+        }
+        guard message.name == Self.bridgeName else { return }
         guard let value = body["url"] as? String, value.utf8.count <= 16_384,
               let url = URL(string: value), SoundCloudRequest.allows(url), requests.count < 16 else {
             reply(id, 0, "Request not allowed")

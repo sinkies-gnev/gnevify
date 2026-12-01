@@ -124,6 +124,15 @@ def stage_web(source, target):
     (target / "provider.js").write_text(EMPTY_PROVIDER, encoding="utf-8")
 
 
+def vk_playlist_inputs(ios_sources):
+    return ios_sources / "VKPublicPlaylist.swift", ios_sources / "VKPublicPlaylistDOM.js"
+
+
+def stage_shell(resources, vk_dom):
+    for script in (MACOS / "ShellBridge.js", MACOS / "UpdateNotice.js", vk_dom):
+        shutil.copyfile(script, resources / script.name)
+
+
 def make_icon(icon, resources, work):
     iconset = work / "GNEVIFY.iconset"
     iconset.mkdir()
@@ -149,8 +158,8 @@ def build(output, web_source, request_source, icon_source, metadata, sparkle_arc
         stage_web(web_source, resources / "web")
         with (contents / "Info.plist").open("wb") as info:
             plistlib.dump(metadata, info)
-        for script in ("ShellBridge.js", "UpdateNotice.js"):
-            shutil.copyfile(MACOS / script, resources / script)
+        vk_swift, vk_dom = vk_playlist_inputs(request_source.parent)
+        stage_shell(resources, vk_dom)
         make_icon(icon_source, resources, work)
         minimum = metadata["LSMinimumSystemVersion"]
         sparkle_flags = []
@@ -164,7 +173,7 @@ def build(output, web_source, request_source, icon_source, metadata, sparkle_arc
             run("xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "5", "-O", "-parse-as-library",
                 "-target", f"{arch}-apple-macosx{minimum}", "-framework", "AppKit", "-framework", "WebKit",
                 "-framework", "UniformTypeIdentifiers", MACOS / "App.swift", MACOS / "SmokeTest.swift",
-                MACOS / "Updates.swift", request_source, *sparkle_flags, "-o", binary)
+                MACOS / "Updates.swift", request_source, vk_swift, *sparkle_flags, "-o", binary)
             binaries.append(binary)
         run("lipo", "-create", *binaries, "-output", executable)
         executable.chmod(0o755)
@@ -195,7 +204,7 @@ def main():
     args = parser.parse_args()
     try:
         check_files(args.web_source, WEB_ASSETS)
-        for path in (args.request_source, args.icon_source):
+        for path in (args.request_source, args.icon_source, *vk_playlist_inputs(args.request_source.parent)):
             check_files(path.parent, (path.name,))
         check_files(MACOS, ("Info.plist", "App.swift", "SmokeTest.swift", "ShellBridge.js", "Updates.swift", "UpdateNotice.js"))
         metadata = bundle_metadata(args.version, args.build_number, args.sparkle_feed,

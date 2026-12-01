@@ -6,7 +6,7 @@ const YANDEX_HOSTS = new Set(['music.yandex.ru', 'music.yandex.com', 'music.yand
   'music.yandex.kz', 'music.yandex.uz', 'music.yandex.com.tr']);
 const YANDEX_ID = '(?:(?:ch|lk|ar)\\.)?[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
 const SPOTIFY_ID = '[a-zA-Z0-9]{22}';
-const INVALID = 'Нужна ссылка на публичный плейлист Яндекс Музыки или Spotify.';
+const INVALID = 'Нужна ссылка на публичный плейлист Яндекс Музыки, Spotify или ВКонтакте.';
 
 function entriesFromLink(link) {
   if (typeof link !== 'string' || link.length > 8192) return [];
@@ -242,8 +242,24 @@ async function readPlaylist(target, get) {
 
 // The bridge takes a URL and returns response text. The search adapter returns
 // SoundCloud's raw collection (limit=40). Progress counts the rows examined.
-async function run(link, {get, searchRaw}, progress) {
-  const target = entriesFromLink(link).map(parseLink).find(Boolean);
+async function run(link, {get, searchRaw, getVKPlaylist}, progress) {
+  let target;
+  for (const part of entriesFromLink(link)) {
+    const vk = w.GnevifyAuthorizedImport?.parseLink(part);
+    if (vk?.provider === 'vk' && vk.kind === 'playlist') {
+      if (typeof getVKPlaylist !== 'function') throw new Error('Импорт ВКонтакте по ссылке недоступен в этой сборке.');
+      const resolveVK = async ({ownerId, id, accessKey}) => {
+        const suffix = accessKey ? `_${accessKey}` : '';
+        const result = await getVKPlaylist(`https://vk.ru/music/playlist/${ownerId}_${id}${suffix}`);
+        if (!Array.isArray(result?.tracks) || !result.tracks.length)
+          throw Object.assign(new Error('ВКонтакте не показал треки этого плейлиста.'), {code:'VK_NO_VISIBLE_TRACKS'});
+        return result;
+      };
+      return w.GnevifyAuthorizedImport.run({source:'vk', link:part}, {searchRaw,resolveVK}, progress);
+    }
+    target = parseLink(part);
+    if (target) break;
+  }
   if (!target) throw new Error(INVALID);
   const engine = w.GnevifyEngine;
   const list = await readPlaylist(target, get);

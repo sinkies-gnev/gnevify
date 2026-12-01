@@ -42,6 +42,33 @@ struct SmokeTest {
         guard checked as? Bool == true else { throw Failure("Bundled dark update notice did not work") }
     }
 
+    static func vkPlaylist(in browser: WKWebView) async throws {
+        let prefix = "https://vk.ru/music/playlist/"
+        let allowed = [prefix + "-42_7", prefix + "42_7_PublicKey23"]
+        let denied = [prefix + "0_7", prefix + "-42_07", prefix + "-42_7/", prefix + "-42_7?", prefix + "-42_7#",
+                      prefix + "-42_7\n", prefix + "%2D42_7", prefix + "-42_7_key-extra",
+                      "https://vk.ru:443/music/playlist/-42_7", "https://vk.ru@example.invalid/music/playlist/-42_7",
+                      "https://m.vk.ru/audio?act=audio_playlist-42_7"]
+        guard allowed.allSatisfy({ VKPublicPlaylist.allows($0) }),
+              denied.allSatisfy({ !VKPublicPlaylist.allows($0) }) else {
+            throw Failure("Native VK playlist URL policy accepted unexpected input")
+        }
+        let rejected = try await javascript(browser, """
+            const reply = window.GnevifyReply;
+            try {
+                return await new Promise((resolve) => {
+                    const timer = setTimeout(() => resolve(false), 3000);
+                    window.GnevifyReply = (id, status, text) => {
+                        clearTimeout(timer);
+                        resolve(id === 'vk-smoke' && status === 0 && typeof JSON.parse(text).error === 'string');
+                    };
+                    window.GnevifyNative.vkPlaylist('vk-smoke', 'https://vk.ru/music/playlist/-42_7?redirect');
+                });
+            } finally { window.GnevifyReply = reply; }
+            """)
+        guard rejected as? Bool == true else { throw Failure("Native VK playlist bridge did not reject an invalid URL") }
+    }
+
     static func run(in browser: WKWebView) async throws {
         let ready = try await javascript(browser, """
             return document.title === 'GNEVIFY' && typeof window.GnevifyBack === 'function' &&

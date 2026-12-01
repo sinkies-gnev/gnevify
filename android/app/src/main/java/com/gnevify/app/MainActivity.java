@@ -51,6 +51,7 @@ public final class MainActivity extends Activity {
     private static WeakReference<MainActivity> widgetActivity = new WeakReference<>(null);
     private WebView web;
     private SoundCloudBridge bridge;
+    private VkPlaylistLookup vkLookup;
     private ValueCallback<Uri[]> upload;
     private boolean pageReady;
     private String insetScript;
@@ -176,12 +177,16 @@ public final class MainActivity extends Activity {
                 return true;
             }
         });
-        bridge = new SoundCloudBridge((id, status, text) -> runOnUiThread(() -> {
-            if (web == null || WrapperPolicy.assetPath(web.getUrl()) == null) return;
+        WebView playerView = web;
+        SoundCloudBridge.Callback reply = (id, status, text) -> runOnUiThread(() -> {
+            if (web == null || web != playerView || WrapperPolicy.assetPath(web.getUrl()) == null) return;
             web.evaluateJavascript("if(typeof window.GnevifyReply==='function')window.GnevifyReply(" +
                     jsString(id) + "," + status + "," + jsString(text) + ");", null);
-        }));
+        });
+        bridge = new SoundCloudBridge(reply);
         web.addJavascriptInterface(bridge, "GnevifyNative");
+        vkLookup = new VkPlaylistLookup(root, reply);
+        web.addJavascriptInterface(vkLookup, "GnevifyVK");
         WebView widgetView = web;
         web.addJavascriptInterface(new WidgetBridge(widgetState -> runOnUiThread(() -> {
             if (web == widgetView && ownsWidget() && isWidgetEntry()) {
@@ -439,6 +444,7 @@ public final class MainActivity extends Activity {
     }
 
     private void disposeWebView() {
+        if (vkLookup != null) { vkLookup.close(); vkLookup = null; }
         resetTransport();
         if (mediaService != null) mediaService.detach(transportController);
         mediaService = null;

@@ -38,11 +38,11 @@ function parseLink(input) {
     return spotify ? {provider: 'spotify', kind: spotify[1], id: spotify[2]} : null;
   }
   if (!VK_HOSTS.has(host)) return null;
-  const direct = /^(?:music\/(playlist|album)\/|audio)([^/]+)$/.exec(path);
+  const direct = /^(?:music\/(playlist)\/?|music\/(album)\/|audio)([^/]+)$/.exec(path);
   let kind, value;
   if (direct) {
-    kind = direct[1] ? 'playlist' : 'track';
-    value = direct[2];
+    kind = direct[1] || direct[2] ? 'playlist' : 'track';
+    value = direct[3];
   } else if (/^(?:audio|music|audios-?[1-9]\d{0,14})$/.test(path)) {
     const url = new URL(`https://${host}/${path}${match[3] || ''}`);
     const params = [...url.searchParams.getAll('z'), ...url.searchParams.getAll('act')];
@@ -91,6 +91,8 @@ async function vkRead(input, resolveVK) {
   let data;
   try { data = await resolveVK(target); }
   catch (error) {
+    if (error?.code === 'VK_NO_VISIBLE_TRACKS')
+      throw problem('VK_NO_VISIBLE_TRACKS', 'ВКонтакте не показал треки этого плейлиста. Проверь доступ по ссылке.');
     if ([401, 403, 404].includes(error?.status) || [5, 7, 15].includes(error?.vkCode))
       throw problem('VK_ACCESS_DENIED', 'ВКонтакте не предоставил доступ к этому треку или плейлисту.');
     throw problem('VK_UNAVAILABLE', 'Не удалось получить метаданные ВКонтакте.');

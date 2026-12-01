@@ -84,16 +84,16 @@ pub(crate) fn match_catalog(
                 )
             {
                 client.client_id =
-                    sc::refresh_client_id(&client.http).map_err(|e| format!("SoundCloud: {e}"))?;
+                    sc::refresh_client_id(&client.http).map_err(|e| format!("Каталог: {e}"))?;
                 refreshed = true;
                 response = search(client, &query)?;
             }
-            let result = read_json(response, "SoundCloud")?;
+            let result = read_json(response, "Каталог")?;
             candidates.extend(
                 result
                     .get("collection")
                     .and_then(Value::as_array)
-                    .ok_or("SoundCloud: ответ поиска не содержит треков")?
+                    .ok_or("Каталог: ответ поиска не содержит треков")?
                     .iter()
                     .take(SEARCH_LIMIT as usize)
                     .cloned(),
@@ -122,7 +122,7 @@ fn search(client: &ScClient, query: &str) -> Result<Response, String> {
         .header("Accept", "application/json")
         .timeout(Duration::from_secs(15))
         .send()
-        .map_err(|e| format!("SoundCloud: сеть: {}", e.without_url()))
+        .map_err(|e| format!("Каталог: сеть: {}", e.without_url()))
 }
 
 fn read_json(response: Response, provider: &str) -> Result<Value, String> {
@@ -536,7 +536,7 @@ pub(crate) fn shared_link(text: &str) -> Option<String> {
         let host = word.split_once('/')?.0;
         (is_music_host(host)
             || is_short_host(host)
-            || matches!(host, "open.spotify.com" | "spotify.link" | "spoti.fi"))
+            || matches!(host, "open.spotify.com" | "spotify.link" | "spoti.fi" | "vk.ru" | "vk.com"))
         .then(|| format!("https://{word}"))
     })
 }

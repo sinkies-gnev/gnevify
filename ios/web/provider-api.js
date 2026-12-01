@@ -3,10 +3,26 @@
 const E=w.GnevifyEngine, requests=new Map();let seq=0;
 w.GnevifyReply=(id,status,text)=>{const complete=requests.get(String(id));if(complete)complete(Number(status),text);};
 class HttpError extends Error {constructor(status){super(status?`Ошибка каталога: HTTP ${status}`:'Не удалось подключиться к каталогу');this.status=status;}}
+function nativeGet(method, url, timeout, bridge=w.GnevifyNative){
+ return new Promise((resolve,reject)=>{
+  const id=String(++seq);
+  const done=(status,value)=>{
+   if(!requests.delete(id))return;
+   clearTimeout(timer);
+   if(status>=200&&status<300)resolve(value);else reject(new HttpError(status));
+  };
+  const timer=setTimeout(()=>done(0),timeout);
+  requests.set(id,done);
+  try{bridge[method](id,url);}catch{done(0);}
+ });
+}
 function get(url){
- if(w.GnevifyNative?.request)return new Promise((resolve,reject)=>{const id=String(++seq);const done=(status,value)=>{if(!requests.delete(id))return;clearTimeout(timer);if(status>=200&&status<300)resolve(value);else reject(new HttpError(status));};const timer=setTimeout(()=>done(0),16000);requests.set(id,done);try{w.GnevifyNative.request(id,url);}catch{done(0);}});
+ if(w.GnevifyNative?.request)return nativeGet('request',url,16000);
  return fetch(url,{signal:AbortSignal.timeout(15000)}).then(r=>{if(!r.ok)throw new HttpError(r.status);return r.text();});
 }
+const getVKPlaylist = w.GnevifyNative?.vkPlaylist
+ ? async url => JSON.parse(await nativeGet('vkPlaylist',url,32000))
+ : w.GnevifyVK?.vkPlaylist ? async url => JSON.parse(await nativeGet('vkPlaylist',url,32000,w.GnevifyVK)) : undefined;
 const base='https://api-v2.soundcloud.com';
 function client(){
  const value=w.GnevifyPublicClient;
@@ -76,5 +92,5 @@ async function stream(value){
  if(value.stream){try{return await resolve(value);}catch{/* resolve expired metadata again */}}
  return resolve(await track(value.id));
 }
-w.GnevifyProvider={track,related,search,searchPlaylists,playlist,artistTracks,charts,groups,stream,get,searchRaw};
+w.GnevifyProvider={track,related,search,searchPlaylists,playlist,artistTracks,charts,groups,stream,get,searchRaw,getVKPlaylist};
 })(window);

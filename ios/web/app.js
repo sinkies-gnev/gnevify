@@ -631,14 +631,15 @@ for(const b of searchModes)b.addEventListener('click',()=>{
  for(const item of searchModes)item.setAttribute('aria-pressed',String(item===b));
  if($('search-input').value.trim())void searchCatalog();
 });
-function saveImportedPlaylist({title,tracks,skipped}){
- if(!tracks.length)throw new Error(`В каталоге не найдено полных совпадений. Пропущено: ${skipped}`);
+function saveImportedPlaylist({title,tracks,skipped,omitted=0}){
+ const unavailable=omitted?` ВКонтакте не показал: ${omitted}.`:"";
+ if(!tracks.length)throw new Error(`В каталоге не найдено полных совпадений. Пропущено: ${skipped}.${unavailable}`);
  const imported={id:String(Date.now())+Math.random().toString(36).slice(2,8),name:String(title||'Импортированный плейлист').slice(0,90),tracks:tracks.map(slim)};
  const updated=[imported,...lists];
  try{localStorage.setItem('gnevify.lists',JSON.stringify(updated));}
  catch{throw new Error('Не удалось сохранить плейлист на устройстве');}
  lists=updated;tasteChanged();
- const message=`Добавлено: ${tracks.length}. Пропущено: ${skipped}`;
+ const message=`Добавлено: ${tracks.length}. Пропущено: ${skipped}.${unavailable}`;
  text('playlist-link-status',message);
  if($('import-playlist').open){$('import-playlist').close();openPlaylist(imported.id);}
  else if(activeView==='library')library();
@@ -666,8 +667,8 @@ on('playlist-link-form','submit',async event=>{
  submit.disabled=true;
  text('playlist-link-status','Получаем плейлист…');
  try{
-  const {title,tracks,skipped}=await importer.run(input.value,{get:S.get,searchRaw:S.searchRaw},({done,total})=>text('playlist-link-status',`Сопоставляем треки: ${done} из ${total}`));
-  saveImportedPlaylist({title,tracks,skipped});
+  const {title,tracks,skipped,omitted}=await importer.run(input.value,{get:S.get,searchRaw:S.searchRaw,getVKPlaylist:S.getVKPlaylist},({done,total})=>text('playlist-link-status',`Сопоставляем треки: ${done} из ${total}`));
+  saveImportedPlaylist({title,tracks,skipped,omitted});
   input.value='';
  }catch(error){text('playlist-link-status',error.message||'Не удалось импортировать плейлист');}
  finally{submit.disabled=false;}
