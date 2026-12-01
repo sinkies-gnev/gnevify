@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "windows": {
-    "version": "2.2.1",
-    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v2/gnevify-windows.exe",
-    "notes": "Добавлен импорт публичных плейлистов ВКонтакте по ссылке. Приложение сохраняет найденные в каталоге треки в исходном порядке и показывает, сколько записей пропущено."
+    "version": "2.2.2",
+    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v3/gnevify-windows.exe",
+    "notes": "Исправлена проверка обновлений Windows при чтении общего файла версий."
   },
   "android": {
     "version": "1.4.4",
