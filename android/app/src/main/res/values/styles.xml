@@ -1,9 +1,10 @@
 <resources>
-    <color name="background">#0b0b11</color>
+    <color name="background">#0a0a0a</color>
     <style name="BaseTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowBackground">@color/background</item>
-        <item name="android:colorAccent">#9b8cff</item>
+        <item name="android:colorAccent">#bdbdbd</item>
+        <item name="android:colorControlHighlight">#26ffffff</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

@@ -47,6 +47,7 @@ jobs:
           test "$(readlink "$mount_dir/Applications")" = /Applications
           codesign --verify --strict "$app"
           lipo "$app/Contents/MacOS/GNEVIFY" -verify_arch arm64 x86_64
+          export GNEVIFY_CI_PREVIEW="$PWD/macos/dist/GNEVIFY-macOS-preview.png"
           python3 - "$app/Contents/MacOS/GNEVIFY" <<'PY'
           import subprocess
           import sys
@@ -62,3 +63,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
+
+      - name: Upload macOS preview
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: GNEVIFY-macOS-preview
+          path: macos/dist/GNEVIFY-macOS-preview.png
+          if-no-files-found: error
+          retention-days: 14

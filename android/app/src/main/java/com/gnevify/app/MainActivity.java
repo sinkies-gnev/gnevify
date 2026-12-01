@@ -96,6 +96,7 @@ public final class MainActivity extends Activity {
         root.setOnApplyWindowInsetsListener(this::applyWindowInsets);
         web = new WebView(this);
         web.setBackgroundColor(background);
+        if (Build.VERSION.SDK_INT >= 26) web.setDefaultFocusHighlightEnabled(false);
         root.addView(web, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         WebSettings s = web.getSettings();

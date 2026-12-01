@@ -111,6 +111,9 @@ final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         runningSmoke = true
         Task {
             do {
+                if let path = ProcessInfo.processInfo.environment["GNEVIFY_CI_PREVIEW"], !path.isEmpty {
+                    try await SmokeTest.capture(in: browser, to: URL(fileURLWithPath: path))
+                }
                 try await SmokeTest.run(in: browser)
                 print("GNEVIFY smoke test passed: player loaded, bridge replied, playlist persisted across reload, audio advanced.")
                 exit(0)

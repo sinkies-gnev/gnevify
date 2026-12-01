@@ -512,7 +512,7 @@ impl MusicApp {
                     ui.separator();
                     ui.add_space(8.0);
                     ui.label(RichText::new("Яндекс Музыка и Spotify").font(display_font(17.0)));
-                    ui.label(RichText::new("Скопируй публичную ссылку через «Поделиться». Совпадения ищем в SoundCloud.").color(SUBTLE));
+                    ui.label(RichText::new("Скопируй публичную ссылку через «Поделиться». Совпадения ищем в музыкальном каталоге.").color(SUBTLE));
                     ui.add_space(4.0);
                     let edit = ui.add(egui::TextEdit::singleline(&mut self.import_url)
                         .hint_text("music.yandex.ru/…  или  open.spotify.com/…").desired_width(390.0));
@@ -520,7 +520,7 @@ impl MusicApp {
                     online = ui.add_enabled(!self.import_url.trim().is_empty(),egui::Button::new("Импортировать по ссылке")).clicked()
                         || edit.lost_focus() && ui.input(|i|i.key_pressed(egui::Key::Enter));
                 });
-                if self.import_busy { ui.spinner(); ui.label("Ищем совпадения в SoundCloud…"); }
+                if self.import_busy { ui.spinner(); ui.label("Ищем совпадения в каталоге…"); }
                 if let Some(error) = &self.import_error { ui.label(RichText::new(error).color(RED)); }
             });
         self.import_open = open || self.import_busy;
@@ -836,7 +836,7 @@ impl MusicApp {
                 self.import_busy = false;
                 match result {
                     Ok((_, tracks, _)) if tracks.is_empty() => {
-                        self.import_error = Some("Не найдено ни одного точного совпадения в SoundCloud. Плейлист не создан.".into());
+                        self.import_error = Some("В каталоге нет точных совпадений. Плейлист не создан.".into());
                     }
                     Ok((title, tracks, skipped)) => {
                         self.import_open = false;
@@ -1115,13 +1115,12 @@ impl MusicApp {
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
         let hov = ui.ctx().animate_value_with_time(Id::new(("nav_hov", label)), if resp.hovered() { 1.0 } else { 0.0 }, 0.16);
         let sel = ui.ctx().animate_value_with_time(Id::new(("nav_sel", label)), if selected { 1.0 } else { 0.0 }, 0.2);
-        let bg_a = 12.0 * hov + 10.0 * sel;
+        let bg_a = 7.0 * hov + 11.0 * sel;
         if bg_a > 0.5 {
             ui.painter().rect_filled(rect, Rounding::same(10.0), gray_alpha(255, bg_a as u8));
         }
-        if sel > 0.01 {
-            let bar = Rect::from_center_size(egui::pos2(rect.left() + 2.0, rect.center().y), Vec2::new(3.0, 20.0 * sel));
-            ui.painter().rect_filled(bar, Rounding::same(1.5), GREEN);
+        if resp.has_focus() {
+            ui.painter().rect_stroke(rect.shrink(0.5), 10.0, Stroke::new(1.0_f32, gray_alpha(255, 114)));
         }
         let dx = hov * 2.0;
         ui.painter().text(egui::pos2(rect.left() + 24.0 + dx, rect.center().y), Align2::CENTER_CENTER, icon, icon_id(17.0), lerp_col(lerp_col(SUBTLE, TEXT, hov), GREEN, sel));
@@ -1153,23 +1152,8 @@ impl MusicApp {
 
     fn paint_ambient(ctx: &egui::Context) {
         let bounds = ctx.screen_rect();
-        let (clock, focused) = ctx.input(|input| (input.time, input.focused));
-        // A single canvas lets the same light pass behind every panel.
         let painter = ctx.layer_painter(egui::LayerId::background()).with_clip_rect(bounds);
-        painter.rect_filled(bounds, 0.0, BG);
-        let phase = clock as f32;
-        let lights = [
-            (egui::pos2(bounds.left() + 94.0, bounds.top() + bounds.height() * 0.40), 117.0),
-            (egui::pos2(bounds.left() + bounds.width() * 0.57, bounds.top() + bounds.height() * 0.54), 145.0),
-            (egui::pos2(bounds.right() - 135.0, bounds.top() + bounds.height() * 0.28), 125.0),
-            (egui::pos2(bounds.left() + bounds.width() * 0.73, bounds.bottom() - 37.0), 105.0),
-        ];
-        for (index, (anchor, radius)) in lights.into_iter().enumerate() {
-            let angle = phase * 0.18 + index as f32 * 2.1;
-            let center = anchor + egui::vec2(47.0 * angle.sin(), 34.0 * (angle * 0.83).cos());
-            paint_halo(&painter, center, radius, 5.0 + angle.sin());
-        }
-        if focused { ctx.request_repaint_after(Duration::from_millis(40)); }
+        vgrad(&painter, bounds, Rounding::ZERO, vec![(0.0, Color32::from_gray(15)), (1.0, BG)]);
     }
 
     fn paint_intro(&mut self, ctx: &egui::Context, elapsed: f32) {
@@ -1211,7 +1195,7 @@ impl MusicApp {
         egui::ScrollArea::vertical().id_salt("about-scroll").show(ui, |ui| {
             let width = ui.available_width().min(600.0);
             ui.allocate_ui_with_layout(egui::vec2(width, 0.0), Layout::top_down(egui::Align::Min), |ui| {
-                ui.label(RichText::new("GNEVIFY — музыкальный плеер с каталогом SoundCloud. «Моя волна» и «Миксы дня» подбирают музыку по твоим лайкам, сохранённым трекам и прослушиваниям.").color(SUBTLE).size(16.0));
+                ui.label(RichText::new("GNEVIFY — музыкальный плеер. «Моя волна» и «Миксы дня» подбирают музыку по твоим лайкам, сохранённым трекам и прослушиваниям.").color(SUBTLE).size(16.0));
                 ui.add_space(8.0);
                 ui.label(RichText::new("Лайки, плейлисты и история хранятся на этом устройстве. Для поиска и прослушивания нужен интернет.").color(SUBTLE).size(14.0));
                 ui.add_space(24.0);
@@ -1295,9 +1279,8 @@ impl MusicApp {
         let (area,_) = ui.allocate_exact_size(Vec2::new(w,262.0),Sense::hover());
         let (primary, right_top, right_bottom) = dashboard_layout(area);
         let p = ui.painter().clone();
-        textured(&p,primary,22.0,art,fx.alpha);
-        glass(&p, primary, Rounding::same(22.0), fx.alpha);
-        p.rect_stroke(primary.shrink(1.5), 22.0, Stroke::new(1.0_f32, fade_col(gray_alpha(0, 130), fx.alpha)));
+        lens(&p, primary, 24.0, fx.alpha);
+        textured(&p, primary, 24.0, art, fx.alpha * 0.18);
         let x = primary.left()+24.0;
         p.text(egui::pos2(x, primary.top()+27.0),Align2::LEFT_TOP,
             if self.player.endless && self.player.current().is_some() {"СЕЙЧАС ИГРАЕТ"} else {"РАДИО"},FontId::proportional(11.0),fade_col(SUBTLE,fx.alpha));
@@ -1357,7 +1340,7 @@ impl MusicApp {
     }
 
     fn view_search(&mut self, ui: &mut egui::Ui, fx: &Fx) {
-        Self::page_header(ui, fx, "Поиск", "Треки и публичные плейлисты SoundCloud");
+        Self::page_header(ui, fx, "Поиск", "Треки и публичные плейлисты");
         ui.add_space(16.0);
 
         let width = ui.available_width().min(850.0);
@@ -1564,7 +1547,7 @@ impl MusicApp {
         // заголовок
         ui.painter().text(egui::pos2(hr.left() + 160.0, hr.top() + 28.0), Align2::LEFT_TOP, "ПЛЕЙЛИСТ", FontId::proportional(10.5), fade_col(gray_alpha(255, 140), fx.alpha));
         fit_text(ui.painter(),Rect::from_min_max(hr.min+egui::vec2(160.0,44.0),egui::pos2(hr.right()-24.0,hr.top()+88.0)),&name,30.0,fade_col(TEXT,fx.alpha));
-        ui.painter().text(egui::pos2(hr.left() + 160.0, hr.bottom() - 32.0), Align2::LEFT_CENTER, format!("{} треков \u{2022} SoundCloud", count), FontId::proportional(12.0), fade_col(SUBTLE, fx.alpha));
+        ui.painter().text(egui::pos2(hr.left() + 160.0, hr.bottom() - 32.0), Align2::LEFT_CENTER, format!("{} треков", count), FontId::proportional(12.0), fade_col(SUBTLE, fx.alpha));
 
         ui.add_space(10.0);
         let (bar, _) = ui.allocate_exact_size(Vec2::new(w, 54.0), Sense::hover());
@@ -2312,7 +2295,7 @@ impl MusicApp {
 
                 // ---- ПОДКЛЮЧЕНИЕ ----
                 ui.add_space(16.0);
-                ui.label(RichText::new("SOUNDCLOUD").size(10.5).color(SUBTLE));
+                ui.label(RichText::new("МУЗЫКАЛЬНЫЙ КАТАЛОГ").size(10.5).color(SUBTLE));
                 ui.add_space(8.0);
                 ui.label(RichText::new("client_id (необязательно)").strong().size(13.5).color(TEXT));
                 ui.add_space(6.0);
@@ -2535,13 +2518,13 @@ fn control(ui: &egui::Ui, r: Rect, label: &str, icon: Option<&str>, primary: boo
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled,label));
     let hover = ui.ctx().animate_bool_with_time(id.with("hover"), enabled && (response.hovered() || response.has_focus()),0.16);
     let pressed = response.is_pointer_button_down_on();
-    let base = if primary { (234.0, 183.0) } else { (36.0, 24.0) };
-    let offset = if pressed { -11.0 } else { 14.0 * hover };
+    let base = if primary { (92.0, 73.0) } else { (33.0, 26.0) };
+    let offset = if pressed { -7.0 } else { 8.0 * hover };
     let gray = |v: f32| fade_col(Color32::from_gray((v+offset).clamp(0.0,255.0) as u8), alpha * if enabled {1.0} else {0.48});
-    let rounding = Rounding::same(r.height().min(r.width()) * 0.5);
+    let rounding = Rounding::same((r.height().min(r.width()) * 0.5).min(15.0));
     vgrad(ui.painter(),r,rounding,vec![(0.0,gray(base.0)),(1.0,gray(base.1))]);
-    ui.painter().rect_stroke(r.shrink(0.5),rounding,Stroke::new(1.0_f32,fade_col(gray_alpha(255, 38),alpha)));
-    let color = fade_col(if primary { BG } else { TEXT }, alpha * if enabled {1.0} else {0.48});
+    ui.painter().rect_stroke(r.shrink(0.5),rounding,Stroke::new(1.0_f32,fade_col(gray_alpha(255, if response.has_focus() { 114 } else { 14 }),alpha)));
+    let color = fade_col(TEXT, alpha * if enabled {1.0} else {0.48});
     ui.painter().text(r.center(),Align2::CENTER_CENTER,icon.unwrap_or(label),
         if icon.is_some() {icon_id(19.0)} else {FontId::proportional(12.5)},color);
     if icon.is_some() { response.on_hover_text(label) } else { response }
@@ -2549,7 +2532,7 @@ fn control(ui: &egui::Ui, r: Rect, label: &str, icon: Option<&str>, primary: boo
 
 fn paint_shuffle_icon(p:&egui::Painter,r:Rect,mode:shuffle::Mode,loading:bool) {
     let c=r.center();
-    let color=if mode==shuffle::Mode::Off { SUBTLE } else { BG };
+    let color=if mode==shuffle::Mode::Off { SUBTLE } else { TEXT };
     let v=|x,y|c+egui::vec2(x,y);
     if loading {
         for x in [-5.0,0.0,5.0] { p.circle_filled(v(x,0.0),1.2,color); }
@@ -2703,26 +2686,12 @@ fn glass(painter: &egui::Painter, rect: Rect, rounding: Rounding, a: f32) {
 }
 
 fn lens(painter: &egui::Painter, rect: Rect, radius: f32, a: f32) {
-    let radius = Rounding::same(radius);
-    soft_shadow(painter, rect, radius, a * 0.75);
-    painter.rect_filled(rect, radius, fade_col(gray_alpha(16, 195), a));
-    vgrad(painter, rect, radius, vec![
-        (0.0, fade_col(gray_alpha(210, 20), a)),
-        (0.38, fade_col(gray_alpha(210, 5), a)),
-        (1.0, fade_col(gray_alpha(148, 6), a)),
+    let rounding = Rounding::same(radius);
+    vgrad(painter, rect, rounding, vec![
+        (0.0, fade_col(gray_alpha(34, 210), a)),
+        (1.0, fade_col(gray_alpha(22, 204), a)),
     ]);
-    painter.rect_stroke(rect.shrink(0.55), radius, Stroke::new(1.0_f32, fade_col(gray_alpha(224, 30), a)));
-    painter.rect_stroke(rect.shrink(1.65), radius, Stroke::new(1.0_f32, fade_col(gray_alpha(0, 132), a)));
-    let mut rim = Mesh::default();
-    for (portion, opacity) in [(0.05, 0), (0.16, 34), (0.34, 12), (0.74, 0), (0.88, 17), (0.96, 0)] {
-        let x = rect.left() + rect.width() * portion;
-        for y in [rect.top() + 1.0, rect.top() + 2.0] {
-            rim.colored_vertex(egui::pos2(x, y), fade_col(gray_alpha(234, opacity), a));
-        }
-        let n = rim.vertices.len() as u32;
-        if n >= 4 { rim.add_triangle(n-4, n-3, n-2); rim.add_triangle(n-3, n-1, n-2); }
-    }
-    painter.add(Shape::mesh(rim));
+    painter.rect_stroke(rect.shrink(0.5), rounding, Stroke::new(1.0_f32, fade_col(gray_alpha(255, 12), a)));
 }
 
 fn soft_shadow(painter: &egui::Painter, rect: Rect, rounding: Rounding, a: f32) {

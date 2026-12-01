@@ -45,6 +45,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         browser.uiDelegate = self
         browser.isOpaque = false
         browser.backgroundColor = Self.background
+        browser.tintColor = UIColor(white: 0.80, alpha: 1)
         browser.underPageBackgroundColor = Self.background
         browser.scrollView.backgroundColor = Self.background
         browser.scrollView.contentInsetAdjustmentBehavior = .never

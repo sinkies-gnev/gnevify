@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import WebKit
 
@@ -76,6 +77,34 @@ struct SmokeTest {
             } finally { media.pause(); URL.revokeObjectURL(url); }
             """)
         guard played as? Bool == true else { throw Failure("WebKit audio time did not advance") }
+    }
+
+    static func capture(in browser: WKWebView, to output: URL) async throws {
+        let checked = try await javascript(browser, """
+            const tab = name => document.querySelector(`button[data-view=${name}]`);
+            tab('search').click();
+            const input = document.getElementById('search-input');
+            input.focus();
+            const textStyle = getComputedStyle(input);
+            const neutral = textStyle.caretColor === 'rgb(237, 237, 237)' &&
+                getComputedStyle(tab('wave')).webkitTapHighlightColor === 'rgba(0, 0, 0, 0)';
+            input.blur();
+            tab('wave').click();
+            return neutral && !document.getElementById('view-wave').hidden;
+            """)
+        guard checked as? Bool == true else { throw Failure("WebKit interaction colors did not match the neutral theme") }
+        try await Task.sleep(nanoseconds: 350_000_000)
+        let image: NSImage = try await withCheckedThrowingContinuation { continuation in
+            browser.takeSnapshot(with: nil) { image, error in
+                if let image { continuation.resume(returning: image) }
+                else { continuation.resume(throwing: error ?? Failure("WebKit snapshot missing")) }
+            }
+        }
+        guard let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
+              let png = bitmap.representation(using: .png, properties: [:]) else {
+            throw Failure("Could not encode WebKit snapshot")
+        }
+        try png.write(to: output, options: .atomic)
     }
 
     private static func javascript(_ browser: WKWebView, _ script: String) async throws -> Any? {
