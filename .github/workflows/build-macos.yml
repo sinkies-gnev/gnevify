@@ -45,7 +45,7 @@ jobs:
           hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" macos/dist/GNEVIFY-macOS.dmg
           app="$mount_dir/GNEVIFY.app"
           test "$(readlink "$mount_dir/Applications")" = /Applications
-          codesign --verify --strict "$app"
+          codesign --verify --deep --strict "$app"
           lipo "$app/Contents/MacOS/GNEVIFY" -verify_arch arm64 x86_64
           export GNEVIFY_CI_PREVIEW="$PWD/macos/dist/GNEVIFY-macOS-preview.png"
           python3 - "$app/Contents/MacOS/GNEVIFY" <<'PY'
@@ -71,3 +71,26 @@ jobs:
           path: macos/dist/GNEVIFY-macOS-preview.png
           if-no-files-found: error
           retention-days: 14
+
+      - name: Build and smoke-test the optional Sparkle integration
+        run: |
+          archive="$RUNNER_TEMP/Sparkle-2.10.1.tar.xz"
+          curl --fail --silent --show-error --location --retry 3 --max-time 120 \
+            --output "$archive" https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-2.10.1.tar.xz
+          image="$RUNNER_TEMP/GNEVIFY-sparkle-test.dmg"
+          # RFC 8032 public test vector only. This build is not a release artifact.
+          python3 -B macos/build.py --sparkle-archive "$archive" --sparkle-local-test \
+            --sparkle-feed http://localhost:8765/appcast.xml \
+            --sparkle-public-key '11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=' --output "$image"
+          mount_dir="$(mktemp -d "$RUNNER_TEMP/gnevify-sparkle.XXXXXX")"
+          trap 'hdiutil detach "$mount_dir" || true; rmdir "$mount_dir" || true' EXIT
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" "$image"
+          app="$mount_dir/GNEVIFY.app"
+          codesign --verify --deep --strict "$app"
+          lipo "$app/Contents/Frameworks/Sparkle.framework/Sparkle" -verify_arch arm64 x86_64
+          python3 - "$app/Contents/MacOS/GNEVIFY" <<'PY'
+          import subprocess
+          import sys
+
+          subprocess.run([sys.argv[1], "--smoke-test"], check=True, timeout=45)
+          PY

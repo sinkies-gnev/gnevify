@@ -26,7 +26,31 @@ final class Updates: NSObject {
 
     func start() {
         #if GNEVIFY_SPARKLE
-        controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: self)
+        let updater = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: self)
+        do {
+            try updater.updater.start()
+            controller = updater
+        } catch {
+            NSLog("Sparkle could not start: %@", error.localizedDescription)
+        }
+        #endif
+    }
+
+    // CI exercises framework loading in the mounted bundle without starting a
+    // network check or requiring any private key. The test bundle has scheduled checks off.
+    func verifyEmbeddedUpdater() -> Bool {
+        #if GNEVIFY_SPARKLE
+        let probe = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: self)
+        guard let feed = probe.updater.feedURL,
+              feed.absoluteString == (Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String) else { return false }
+        do {
+            try probe.updater.start()
+            return probe.updater.canCheckForUpdates
+        } catch {
+            return false
+        }
+        #else
+        return Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") == nil
         #endif
     }
 

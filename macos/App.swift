@@ -64,7 +64,11 @@ final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         browser.underPageBackgroundColor = window.backgroundColor
         window.contentView = browser
         showWindow()
-        if !smoke { updates.start() }
+        if smoke {
+            guard updates.verifyEmbeddedUpdater() else { alert("Updater bundle configuration is invalid."); return }
+        } else {
+            updates.start()
+        }
         loadPlayer()
     }
 
@@ -177,7 +181,7 @@ final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
     fileprivate func request(_ message: WKScriptMessage) {
         guard message.webView === browser, inPlayer(message.frameInfo) else { return }
         if message.name == Self.updateBridge {
-            if !smoke, updatePageReady { updates.openSparkle() }
+            if !smoke, updatePageReady, message.body as? String == "open" { updates.openSparkle() }
             return
         }
         guard message.name == Self.bridgeName, let body = message.body as? [String: Any], let id = body["id"] as? String, id.utf8.count <= 64 else { return }
@@ -301,7 +305,7 @@ final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         case let .sparkle(version):
             script = """
                 window.GnevifyUpdates?.sparkle(version, () => {
-                    window.webkit.messageHandlers.gnevifyOpenSparkle.postMessage(null);
+                    window.webkit.messageHandlers.gnevifyOpenSparkle.postMessage('open');
                 });
                 """
             arguments = ["version": version]

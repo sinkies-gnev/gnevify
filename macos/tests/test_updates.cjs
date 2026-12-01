@@ -14,7 +14,7 @@ function setup() {
   vm.runInNewContext(readFileSync(join(__dirname, '..', 'UpdateNotice.js'), 'utf8'), {document, window});
   return {updates: window.GnevifyUpdates, body};
 }
-const asset = 'https://github.com/sinkies-gnev/gnevify/releases/download/v1.2.0/GNEVIFY-macOS.dmg';
+const asset = 'https://github.com/sinkies-gnev/gnevify/releases/download/updates-v1/GNEVIFY-macOS.dmg';
 const feed = (version, url = asset, notes = '<img src=x onerror=alert(1)>') => JSON.stringify({schema: 1, macos: {version, url, notes}});
 
 test('fallback offers the newer project DMG in a dark notice; notes remain plain text', () => {
@@ -31,9 +31,9 @@ test('fallback offers the newer project DMG in a dark notice; notes remain plain
 
 test('scheduled fallback is quiet for equal, old, malformed and off-project releases', () => {
   const {updates, body} = setup();
-  for (const payload of [feed('1.1.0'), feed('1.0.99'), feed('1.2.0-beta'), '{',
+  for (const payload of [feed('1.1.0'), feed('1.0.99'), feed('1.2.0-beta'), feed('1.2.0\n'), '{',
     feed('1.2.0', asset.replace('sinkies-gnev', 'other')), feed('1.2.0', asset + '?x=1'),
-    feed('1.2.0', asset.replace('v1.2.0', '..')), feed('1.2.0', asset.replace('.dmg', '.zip'))]) {
+    feed('1.2.0', asset.replace('updates-v1', '..')), feed('1.2.0', asset.replace('.dmg', '.zip'))]) {
     assert.notEqual(updates.fromFeed(payload, '1.1.0', false), 'available');
     assert.equal(body.children.length, 0);
   }

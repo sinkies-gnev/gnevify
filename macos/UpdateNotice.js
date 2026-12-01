@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const dmgs = /^https:\/\/github\.com\/sinkies-gnev\/gnevify\/releases\/download\/[A-Za-z0-9][A-Za-z0-9._+-]{0,127}\/GNEVIFY-macOS\.dmg$/;
+  const dmgs = /^https:\/\/github\.com\/sinkies-gnev\/gnevify\/releases\/download\/updates-v[1-9][0-9]{0,8}\/GNEVIFY-macOS\.dmg$/;
   const versionPattern = /^(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}$/;
   let card;
   function clear() { card?.remove(); card = undefined; }

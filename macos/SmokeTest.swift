@@ -10,6 +10,11 @@ struct SmokeTest {
     }
 
     static func updateNotice(in browser: WKWebView, world: WKContentWorld) async throws {
+        let feedURL = "https://raw.githubusercontent.com/sinkies-gnev/gnevify/main/updates/stable.json"
+        guard let stable = URL(string: feedURL), let unrelated = URL(string: feedURL + ".test"),
+              SoundCloudRequest.allows(stable), !SoundCloudRequest.allows(unrelated) else {
+            throw Failure("Native transport did not restrict the stable update feed URL")
+        }
         let page = try await javascript(browser, """
             return typeof window.GnevifyUpdates === 'undefined' &&
                    typeof window.webkit?.messageHandlers?.gnevifyOpenSparkle === 'undefined' &&
@@ -18,7 +23,7 @@ struct SmokeTest {
         guard page as? Bool == true else { throw Failure("Updater leaked into the page content world") }
         let checked = try await browser.callAsyncJavaScript("""
             const node = () => document.getElementById('gnevify-macos-update');
-            const url = 'https://github.com/sinkies-gnev/gnevify/releases/download/v9.0.0/GNEVIFY-macOS.dmg';
+            const url = 'https://github.com/sinkies-gnev/gnevify/releases/download/updates-v99/GNEVIFY-macOS.dmg';
             const feed = JSON.stringify({schema: 1, macos: {version: '9.0.0', url, notes: '<b>plain text</b>'}});
             if (window.GnevifyUpdates.fromFeed(feed, '9.0.0', false) !== 'current' || node()) return false;
             if (window.GnevifyUpdates.fromFeed(feed, '1.1.0', false) !== 'available') return false;
