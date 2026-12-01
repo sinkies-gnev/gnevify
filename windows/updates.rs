@@ -20,8 +20,8 @@ enum CheckError {
     TooLarge,
 }
 
+// Other platforms share this feed. Validate only the Windows entry here.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Feed {
     schema: u32,
     windows: WindowsRelease,
@@ -331,6 +331,24 @@ mod tests {
 
     const URL: &str =
         "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v2/gnevify-windows.exe";
+
+    #[test]
+    fn reads_windows_release_from_shared_feed() {
+        let mut feed: serde_json::Value =
+            serde_json::from_slice(&document("2.2.1", URL, "Новая версия")).unwrap();
+        for platform in ["android", "ios", "macos"] {
+            feed[platform] = serde_json::json!({
+                "version": "1.4.4", "url": "https://example.invalid", "notes": ""
+            });
+        }
+        let body = serde_json::to_vec(&feed).unwrap();
+        assert!(matches!(parse(&body, "2.2.0"), Ok(Some(release)) if release.version.to_string() == "2.2.1"));
+        assert!(matches!(parse(&body, "2.2.1"), Ok(None)));
+        assert!(matches!(parse(&body, "2.2.2"), Ok(None)));
+
+        feed["windows"]["unexpected"] = serde_json::json!(true);
+        assert!(matches!(parse(&serde_json::to_vec(&feed).unwrap(), "2.2.0"), Err(CheckError::InvalidFeed)));
+    }
 
     #[test]
     fn checks_stable_semver_and_never_offers_equal_or_older_versions() {
