@@ -46,9 +46,9 @@ def main():
         pkg = 'com/gnevify/app'
         tests = ROOT / 'tests' / pkg
         run(javac, '--release', '8', '-encoding', 'UTF-8', '-Xlint:-options', '-d', classes,
-            java_src / pkg / 'WrapperPolicy.java', java_src / pkg / 'WidgetState.java',
-            tests / 'WrapperPolicyTest.java', tests / 'WidgetStateTest.java', env=env)
-        for test in ('WrapperPolicyTest', 'WidgetStateTest'):
+            java_src / pkg / 'WrapperPolicy.java', java_src / pkg / 'WidgetState.java', java_src / pkg / 'VkPlaylistPolicy.java',
+            tests / 'WrapperPolicyTest.java', tests / 'WidgetStateTest.java', tests / 'VkPlaylistPolicyTest.java', env=env)
+        for test in ('WrapperPolicyTest', 'WidgetStateTest', 'VkPlaylistPolicyTest'):
             run(java, '-cp', classes, 'com.gnevify.app.' + test, env=env)
         if args.tests_only:
             return

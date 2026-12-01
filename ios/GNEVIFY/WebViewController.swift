@@ -6,6 +6,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     static let background = UIColor(white: 10.0 / 255.0, alpha: 1)
     private static let bridgeName = "gnevifyRequest"
     private static let widgetBridgeName = "gnevifyWidget"
+    private let vkPlaylist = VKPublicPlaylist()
     private var pageReady = false
     private var pendingPlayerOpen = false
     private let webRoot = Bundle.main.resourceURL?.appendingPathComponent("web", isDirectory: true)
@@ -38,6 +39,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         )
         let handler = BridgeHandler(owner: self)
         configuration.userContentController.add(handler, name: Self.bridgeName)
+        configuration.userContentController.add(handler, name: VKPublicPlaylist.bridgeName)
         configuration.userContentController.add(handler, name: Self.widgetBridgeName)
 
         let browser = WKWebView(frame: .zero, configuration: configuration)
@@ -227,6 +229,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     private func resetRequests() {
+        vkPlaylist.cancel()
         generation += 1
         for task in requests.values { task.cancel() }
         requests.removeAll()
@@ -237,6 +240,16 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
               isBundled(message.frameInfo.request.url) else { return }
         if message.name == Self.widgetBridgeName {
             if let json = message.body as? String { updateWidget(json) }
+            return
+        }
+        if message.name == VKPublicPlaylist.bridgeName {
+            guard let body = message.body as? [String: Any], let id = body["id"] as? String,
+                  !id.isEmpty, id.utf8.count <= 64 else { return }
+            let current = generation
+            vkPlaylist.start(body["url"]) { [weak self] status, text in
+                guard let self, self.generation == current else { return }
+                self.reply(id, status, text)
+            }
             return
         }
         guard message.name == Self.bridgeName,

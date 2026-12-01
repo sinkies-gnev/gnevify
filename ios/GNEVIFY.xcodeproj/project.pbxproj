@@ -8,7 +8,9 @@
         A00000000000000000000101 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000201; };
         A00000000000000000000102 /* WebViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000202; };
         A00000000000000000000103 /* SoundCloudRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000203; };
+        A0000000000000000000010D /* VKPublicPlaylist.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000211; };
         A00000000000000000000104 /* ShellBridge.js in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000204; };
+        A0000000000000000000010C /* VKPublicPlaylistDOM.js in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000212; };
         A00000000000000000000106 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000206; };
         A00000000000000000000107 /* web in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000207; };
         A00000000000000000000108 /* WidgetState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000020A; };
@@ -40,7 +42,9 @@
         A00000000000000000000201 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
         A00000000000000000000202 /* WebViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewController.swift; sourceTree = "<group>"; };
         A00000000000000000000203 /* SoundCloudRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundCloudRequest.swift; sourceTree = "<group>"; };
+        A00000000000000000000211 /* VKPublicPlaylist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VKPublicPlaylist.swift; sourceTree = "<group>"; };
         A00000000000000000000204 /* ShellBridge.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = ShellBridge.js; sourceTree = "<group>"; };
+        A00000000000000000000212 /* VKPublicPlaylistDOM.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = VKPublicPlaylistDOM.js; sourceTree = "<group>"; };
         A00000000000000000000205 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
         A00000000000000000000206 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
         A00000000000000000000207 /* web */ = {isa = PBXFileReference; lastKnownFileType = folder; path = web; sourceTree = "<group>"; };
@@ -63,8 +67,8 @@
         A00000000000000000000302 /* GNEVIFY */ = {
             isa = PBXGroup;
             children = (A00000000000000000000201, A00000000000000000000202, A00000000000000000000203,
-                        A00000000000000000000204, A00000000000000000000205, A00000000000000000000206, A00000000000000000000209,
-                        A0000000000000000000020A, A0000000000000000000020B, A0000000000000000000020C,);
+                        A00000000000000000000204, A00000000000000000000205, A00000000000000000000206, A00000000000000000000211, A00000000000000000000209,
+                        A0000000000000000000020A, A0000000000000000000020B, A0000000000000000000020C, A00000000000000000000212,);
             path = GNEVIFY;
             sourceTree = "<group>";
         };
@@ -109,7 +113,7 @@
         A00000000000000000000501 = {
             isa = PBXSourcesBuildPhase;
             buildActionMask = 2147483647;
-            files = (A00000000000000000000101, A00000000000000000000102, A00000000000000000000103, A00000000000000000000108,);
+            files = (A00000000000000000000101, A00000000000000000000102, A00000000000000000000103, A00000000000000000000108, A0000000000000000000010D,);
             runOnlyForDeploymentPostprocessing = 0;
         };
         A00000000000000000000505 = {
@@ -137,7 +141,7 @@
         A00000000000000000000503 = {
             isa = PBXResourcesBuildPhase;
             buildActionMask = 2147483647;
-            files = (A00000000000000000000104, A00000000000000000000106, A00000000000000000000107,);
+            files = (A00000000000000000000104, A00000000000000000000106, A00000000000000000000107, A0000000000000000000010C,);
             runOnlyForDeploymentPostprocessing = 0;
         };
         A00000000000000000000507 = {
