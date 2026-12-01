@@ -7,6 +7,12 @@ import WebKit
 final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     private static let clientKey = "CatalogClientID"
     private static let bridgeName = "gnevifyRequest"
+    private static let updateBridge = "gnevifyOpenSparkle"
+    private static let updateWorld = WKContentWorld.world(name: "GNEVIFY Updates")
+    private lazy var updates = Updates { [weak self] in self?.presentUpdate($0) }
+    private var checkedAtLaunch = false
+    private var pendingUpdate: Updates.Notice?
+    private var updatePageReady = false
     private let smoke = CommandLine.arguments.contains("--smoke-test")
     private var window: NSWindow!
     private var browser: WKWebView!
@@ -35,7 +41,9 @@ final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         window.center()
         guard let root = Bundle.main.resourceURL,
               let shellURL = Bundle.main.url(forResource: "ShellBridge", withExtension: "js"),
-              let shell = try? String(contentsOf: shellURL, encoding: .utf8) else {
+              let shell = try? String(contentsOf: shellURL, encoding: .utf8),
+              let noticeURL = Bundle.main.url(forResource: "UpdateNotice", withExtension: "js"),
+              let notice = try? String(contentsOf: noticeURL, encoding: .utf8) else {
             alert("Не удалось найти файлы приложения.")
             exit(1)
         }
@@ -46,6 +54,9 @@ final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.addUserScript(WKUserScript(source: shell, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         config.userContentController.add(RequestHandler(self), name: Self.bridgeName)
+        config.userContentController.add(RequestHandler(self), contentWorld: Self.updateWorld, name: Self.updateBridge)
+        config.userContentController.addUserScript(WKUserScript(source: notice, injectionTime: .atDocumentEnd,
+                                                               forMainFrameOnly: true, in: Self.updateWorld))
         installCatalogConfig(on: config.userContentController)
         browser = WKWebView(frame: .zero, configuration: config)
         browser.navigationDelegate = self
@@ -53,15 +64,16 @@ final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         browser.underPageBackgroundColor = window.backgroundColor
         window.contentView = browser
         showWindow()
+        if !smoke { updates.start() }
         loadPlayer()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     private func installCatalogConfig(on controller: WKUserContentController) {
-        let shell = controller.userScripts.first
+        let bundledScripts = controller.userScripts.prefix(2)
         controller.removeAllUserScripts()
-        if let shell { controller.addUserScript(shell) }
+        for script in bundledScripts { controller.addUserScript(script) }
         let id = smoke ? "" : (UserDefaults.standard.string(forKey: Self.clientKey) ?? "")
         // Only validated ASCII IDs are written to preferences or injected.
         if Self.validClient(id) {
@@ -103,19 +115,31 @@ final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        updatePageReady = false
         resetRequests()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard smoke, !runningSmoke else { return }
+        guard isPlayer(webView.url) else { return }
+        updatePageReady = true
+        if !smoke {
+            if let pendingUpdate { presentUpdate(pendingUpdate) }
+            if !checkedAtLaunch {
+                checkedAtLaunch = true
+                updates.check(interactive: false)
+            }
+            return
+        }
+        guard !runningSmoke else { return }
         runningSmoke = true
         Task {
             do {
                 if let path = ProcessInfo.processInfo.environment["GNEVIFY_CI_PREVIEW"], !path.isEmpty {
                     try await SmokeTest.capture(in: browser, to: URL(fileURLWithPath: path))
                 }
+                try await SmokeTest.updateNotice(in: browser, world: Self.updateWorld)
                 try await SmokeTest.run(in: browser)
-                print("GNEVIFY smoke test passed: player loaded, bridge replied, playlist persisted across reload, audio advanced.")
+                print("GNEVIFY smoke test passed: player loaded, bridge replied, playlist persisted across reload, audio advanced, update notice worked.")
                 exit(0)
             } catch {
                 fputs("GNEVIFY smoke test failed: \(error.localizedDescription)\n", stderr)
@@ -138,6 +162,7 @@ final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        updatePageReady = false
         resetRequests()
         if smoke { exit(1) }
         loadPlayer()
@@ -150,8 +175,12 @@ final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
     }
 
     fileprivate func request(_ message: WKScriptMessage) {
-        guard message.webView === browser, inPlayer(message.frameInfo),
-              let body = message.body as? [String: Any], let id = body["id"] as? String, id.utf8.count <= 64 else { return }
+        guard message.webView === browser, inPlayer(message.frameInfo) else { return }
+        if message.name == Self.updateBridge {
+            if !smoke, updatePageReady { updates.openSparkle() }
+            return
+        }
+        guard message.name == Self.bridgeName, let body = message.body as? [String: Any], let id = body["id"] as? String, id.utf8.count <= 64 else { return }
         guard let value = body["url"] as? String, value.utf8.count <= 16_384,
               let url = URL(string: value), SoundCloudRequest.allows(url), requests.count < 16 else {
             reply(id, 0, "Request not allowed")
@@ -259,6 +288,34 @@ final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         }
     }
 
+    private func presentUpdate(_ notice: Updates.Notice) {
+        guard updatePageReady, isPlayer(browser.url) else { pendingUpdate = notice; return }
+        pendingUpdate = nil
+        let script: String
+        let arguments: [String: Any]
+        switch notice {
+        case let .feed(json, interactive):
+            script = "window.GnevifyUpdates?.fromFeed(json, version, interactive);"
+            arguments = ["json": json, "interactive": interactive,
+                         "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""]
+        case let .sparkle(version):
+            script = """
+                window.GnevifyUpdates?.sparkle(version, () => {
+                    window.webkit.messageHandlers.gnevifyOpenSparkle.postMessage(null);
+                });
+                """
+            arguments = ["version": version]
+        case .clear:
+            script = "window.GnevifyUpdates?.clear();"
+            arguments = [:]
+        }
+        browser.callAsyncJavaScript(script, arguments: arguments, in: nil, in: Self.updateWorld, completionHandler: nil)
+    }
+
+    @objc private func checkForUpdates() {
+        if !smoke { updates.check(interactive: true) }
+    }
+
     private func playerAction(_ script: String) {
         guard browser != nil, isPlayer(browser.url) else { return }
         browser.evaluateJavaScript(script, completionHandler: nil)
@@ -285,6 +342,7 @@ final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         }
         let application = menu("GNEVIFY")
         item(application, "О GNEVIFY", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), target: app)
+        item(application, "Проверить обновления…", #selector(checkForUpdates), target: self)
         item(application, "Настроить каталог…", #selector(configureCatalog), ",", target: self)
         application.addItem(.separator())
         item(application, "Скрыть GNEVIFY", #selector(NSApplication.hide(_:)), "h", target: app)

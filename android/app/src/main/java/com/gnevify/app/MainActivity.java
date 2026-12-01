@@ -138,7 +138,8 @@ public final class MainActivity extends Activity {
                 }
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                if (request.isForMainFrame() && request.hasGesture() && WrapperPolicy.isDeveloperLink(request.getUrl().toString())) {
+                if (request.isForMainFrame() && request.hasGesture() && (WrapperPolicy.isDeveloperLink(request.getUrl().toString())
+                        || WrapperPolicy.isUpdateDownload(request.getUrl().toString()))) {
                     openDeveloperLink(request.getUrl());
                     return true;
                 }

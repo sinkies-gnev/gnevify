@@ -148,7 +148,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         }
         if isBundled(action.sourceFrame.request.url), action.sourceFrame.isMainFrame,
            action.navigationType == .linkActivated,
-           ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
+           (["https", "http"].contains(url.scheme?.lowercased() ?? "") ||
+            url.absoluteString == "altstore://source?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsinkies-gnev%2Fgnevify%2Fmain%2Fupdates%2Faltstore.json") {
             UIApplication.shared.open(url)
         }
         decisionHandler(.cancel)

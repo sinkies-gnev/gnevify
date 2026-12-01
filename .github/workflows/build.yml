@@ -38,7 +38,7 @@ jobs:
           node tests/test_widget_bridge.cjs
           xcrun --sdk macosx swiftc GNEVIFY/WidgetState.swift tests/widget_state.swift -o "$RUNNER_TEMP/widget-state-test"
           "$RUNNER_TEMP/widget-state-test"
-          node --test tests/test_equalizer.cjs
+          node --test tests/test_equalizer.cjs tests/test_eq_editor.cjs tests/test_updater.cjs
           node --test tests/test_mix.cjs
           node --test tests/test_loudness.cjs tests/test_discovery.cjs tests/test_catalog.cjs tests/test_authorized_import.cjs
 

@@ -9,6 +9,34 @@ struct SmokeTest {
         init(_ description: String) { errorDescription = description }
     }
 
+    static func updateNotice(in browser: WKWebView, world: WKContentWorld) async throws {
+        let page = try await javascript(browser, """
+            return typeof window.GnevifyUpdates === 'undefined' &&
+                   typeof window.webkit?.messageHandlers?.gnevifyOpenSparkle === 'undefined' &&
+                   !document.getElementById('gnevify-macos-update');
+            """)
+        guard page as? Bool == true else { throw Failure("Updater leaked into the page content world") }
+        let checked = try await browser.callAsyncJavaScript("""
+            const node = () => document.getElementById('gnevify-macos-update');
+            const url = 'https://github.com/sinkies-gnev/gnevify/releases/download/v9.0.0/GNEVIFY-macOS.dmg';
+            const feed = JSON.stringify({schema: 1, macos: {version: '9.0.0', url, notes: '<b>plain text</b>'}});
+            if (window.GnevifyUpdates.fromFeed(feed, '9.0.0', false) !== 'current' || node()) return false;
+            if (window.GnevifyUpdates.fromFeed(feed, '1.1.0', false) !== 'available') return false;
+            const card = node();
+            if (!card || getComputedStyle(card).backgroundColor !== 'rgb(23, 23, 23)' ||
+                card.querySelector('a')?.href !== url || card.querySelector('b') ||
+                !card.textContent.includes('<b>plain text</b>')) return false;
+            card.querySelector('button').click();
+            if (node()) return false;
+            let opened = false;
+            window.GnevifyUpdates.sparkle('9.0.0', () => { opened = true; });
+            node().querySelector('button').click();
+            window.GnevifyUpdates.clear();
+            return opened && !node();
+            """, arguments: [:], in: nil, contentWorld: world)
+        guard checked as? Bool == true else { throw Failure("Bundled dark update notice did not work") }
+    }
+
     static func run(in browser: WKWebView) async throws {
         let ready = try await javascript(browser, """
             return document.title === 'GNEVIFY' && typeof window.GnevifyBack === 'function' &&

@@ -31,6 +31,15 @@ public final class WrapperPolicyTest {
                 "https://api.music.yandex.ru/users/%2e%2e/playlists/1245"}) {
             check(WrapperPolicy.nativeUri(url) == null, "unrelated or malformed playlist URL");
         }
+        String feed = "https://raw.githubusercontent.com/sinkies-gnev/gnevify/main/updates/stable.json";
+        check(WrapperPolicy.nativeUri(feed) != null, "exact update feed");
+        check(WrapperPolicy.nativeUri(feed + "?x=1") == null, "no update feed query");
+        check(WrapperPolicy.nativeUri(feed.replace("main", "old")) == null, "no alternate feed branch");
+        check(!WrapperPolicy.isSoundCloudUrl(feed), "feed is not a media resource");
+        String asset = "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v1/GNEVIFY-android.apk";
+        check(WrapperPolicy.isUpdateDownload(asset), "expected package link");
+        check(!WrapperPolicy.isUpdateDownload(asset.replace("github.com", "github.com.evil")), "no lookalike host");
+        check(!WrapperPolicy.isUpdateDownload(asset.replace("updates-v1", "%2e%2e")), "no encoded release tag");
         check(WrapperPolicy.isDeveloperLink("https://t.me/gnevmods"), "sinkies Telegram address");
         check(WrapperPolicy.isDeveloperLink("https://t.me/pcuxokud"), "evrash Telegram address");
         check(!WrapperPolicy.isDeveloperLink("https://t.me/gnevmods/more"), "unrelated developer link");

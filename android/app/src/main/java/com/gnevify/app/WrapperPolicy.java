@@ -14,6 +14,8 @@ final class WrapperPolicy {
             "api-v2.soundcloud.com", "soundcloud.com", "api.soundcloud.com",
             "playback.media-streaming.soundcloud.cloud", "cf-media.sndcdn.com"));
 
+    private static final String UPDATE_FEED = "https://raw.githubusercontent.com/sinkies-gnev/gnevify/main/updates/stable.json";
+
     private WrapperPolicy() {}
 
     private static URI httpsUri(String input) {
@@ -32,7 +34,7 @@ final class WrapperPolicy {
         URI uri = httpsUri(input);
         if (uri == null || uri.getRawFragment() != null) return null;
         String host = uri.getHost().toLowerCase(Locale.ROOT);
-        if (SOUND_CLOUD_HOSTS.contains(host)) return uri;
+        if (SOUND_CLOUD_HOSTS.contains(host) || UPDATE_FEED.equals(input)) return uri;
         String path = uri.getRawPath();
         if (host.equals("open.spotify.com") && path.matches("/embed/playlist/[A-Za-z0-9]{22}/?")) return uri;
         if (host.equals("api.music.yandex.ru") && (path.matches("/playlist/((ch|lk|ar)\\.)?[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/?") ||
@@ -49,6 +51,11 @@ final class WrapperPolicy {
         if (location == null || location.isEmpty()) return null;
         try { return nativeUri(from.resolve(new URI(location)).toString()); }
         catch (URISyntaxException e) { return null; }
+    }
+
+    static boolean isUpdateDownload(String input) {
+        return input != null && input.length() < 220 && input.matches(
+                "https://github[.]com/sinkies-gnev/gnevify/releases/download/[A-Za-z0-9][A-Za-z0-9._-]{0,63}/(?:GNEVIFY-android[.]apk|GNEVIFY[.]apk)");
     }
 
     static boolean isDeveloperLink(String input) {

@@ -34,7 +34,7 @@ jobs:
           plutil -lint Info.plist
           python3 -B build.py --check
           python3 -B -m unittest discover -s tests -v
-          node --test tests/test_shell.cjs
+          node --test tests/test_shell.cjs tests/test_updates.cjs
         working-directory: macos
 
       - name: Build, mount, and smoke-test disk image

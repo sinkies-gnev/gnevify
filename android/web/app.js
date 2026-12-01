@@ -183,29 +183,27 @@ async function wave(){if(waveBusy)return;const root=$('wave-results');const seed
 const EQ=window.GnevifyEQ;
 let eqState=EQ.clean(load('equalizer',null));
 function bindEqualizer(apply){
- const enabled=$('eq-enabled'),presetRoot=$('eq-presets'),bandRoot=$('eq-bands');
+ const enabled=$('eq-enabled'),presetRoot=$('eq-presets');
  const fmtDb=x=>`${x>0?'+':''}${String(x).replace('.',',')} дБ`;
- const freq=x=>x<1000?`${x} Гц`:`${x/1000} кГц`;
  const setValue=(input,output,value)=>{input.value=String(value);output.value=fmtDb(value);input.style.setProperty('--fill',`${(value+12)/24*100}%`);};
  const presetButtons=EQ.presets.map(p=>{
   const b=button(p.name,'button',()=>change({...eqState,enabled:true,gains:p.gains}));
   presetRoot.append(b);return b;
  });
- const rows=EQ.bands.map((hz,i)=>{
-  const name=freq(hz), id='eq-band-'+i, row=node('div','eq-control'), header=node('div');
-  const label=node('label','',name), output=node('output'), input=node('input','slider');
-  label.htmlFor=id;output.htmlFor.value=id;
-  Object.assign(input,{type:'range',id,min:'-12',max:'12',step:'0.5'});
-  input.oninput=()=>{const gains=eqState.gains.slice();gains[i]=Number(input.value);change({...eqState,gains});};
-  header.append(label,output);row.append(header,input);bandRoot.append(row);return [input,output];
- });
+ // Drive the editor and live audio from the same state; persist a drag once it ends.
+ const persist=()=>save('equalizer',eqState);
+ const plot=window.GnevifyEQEditor?.mount($('eq-response'),EQ.bands,(i,value,store)=>{
+  if(eqState.gains[i]===value)return;
+  const gains=eqState.gains.slice();gains[i]=value;
+  change({...eqState,gains},store);
+ },persist);
  function paint(){
   enabled.checked=eqState.enabled;
   setValue($('eq-preamp'),$('eq-preamp-value'),eqState.preamp);
-  rows.forEach(([input,output],i)=>setValue(input,output,eqState.gains[i]));
+  plot?.(eqState);
   presetButtons.forEach((b,i)=>b.setAttribute('aria-pressed',String(eqState.gains.every((v,n)=>v===EQ.presets[i].gains[n]))));
  }
- function change(next){const previous=eqState;eqState=EQ.clean(next);save('equalizer',eqState);paint();apply(previous);}
+ function change(next,store=true){const previous=eqState;eqState=EQ.clean(next);if(store)persist();paint();apply(previous);}
  enabled.onchange=()=>change({...eqState,enabled:enabled.checked});
  $('eq-preamp').oninput=e=>change({...eqState,preamp:Number(e.target.value)});
  paint();

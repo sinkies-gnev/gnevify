@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0a0a0a">
   <title>GNEVIFY</title>
+  <meta name="gnevify-version" content="1.4.3">
   <link rel="icon" href="./logo.png" type="image/png">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./catalog.css">
@@ -18,6 +19,7 @@
   <script src="./visual-eq.js" defer></script>
   <script src="./loudness.js" defer></script>
   <script src="./app.js" defer></script>
+  <script src="./updater.js" defer></script>
 </head>
 <body>
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
@@ -122,20 +124,22 @@
         <section class="settings-eq" id="equalizer" aria-labelledby="eq-heading">
           <div class="split-heading"><div><h2 id="eq-heading">Эквалайзер</h2><p class="eq-caption">10 полос · 31 Гц — 16 кГц</p></div><label class="switch"><input id="eq-enabled" type="checkbox" role="switch" aria-label="Включить эквалайзер"></label></div>
           <div class="eq-presets" id="eq-presets" aria-label="Пресеты"></div>
-          <figure class="eq-response" id="eq-response" aria-label="Частотная характеристика эквалайзера">
-            <figcaption class="eq-response-label">АЧХ <span>дБ</span></figcaption>
+          <figure class="eq-response" id="eq-response" aria-label="Настройка полос эквалайзера">
+            <figcaption class="eq-response-label"><span>Усиление полос</span><span class="eq-readout">Потяни за точку</span></figcaption>
             <div class="eq-response-scale" aria-hidden="true"><span>+12</span><span>+6</span><span>0</span><span>−6</span><span>−12</span></div>
-            <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-              <path class="eq-response-grid" d="M0 .5H1000 M0 25H1000 M0 75H1000 M0 99.5H1000" vector-effect="non-scaling-stroke"/>
-              <path class="eq-response-grid eq-response-bands" vector-effect="non-scaling-stroke"/>
-              <path class="eq-response-zero" d="M0 50H1000" vector-effect="non-scaling-stroke"/>
-              <path class="eq-response-fill" d="M0 100V50H1000V100Z"/>
-              <path class="eq-response-line" d="M0 50H1000" vector-effect="non-scaling-stroke"/>
-            </svg>
+            <div class="eq-plot">
+              <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+                <path class="eq-response-grid" d="M0 .5H1000 M0 25H1000 M0 75H1000 M0 99.5H1000" vector-effect="non-scaling-stroke"/>
+                <path class="eq-response-grid eq-response-bands" vector-effect="non-scaling-stroke"/>
+                <path class="eq-response-zero" d="M0 50H1000" vector-effect="non-scaling-stroke"/>
+                <path class="eq-response-fill"/>
+                <path class="eq-response-line" d="M0 50H1000" vector-effect="non-scaling-stroke"/>
+              </svg>
+              <div class="eq-point-controls" role="group" aria-label="Частотные полосы"></div>
+            </div>
             <div class="eq-response-frequencies" aria-hidden="true"></div>
           </figure>
           <div class="eq-control"><div><label for="eq-preamp">Предусиление</label><output for="eq-preamp" id="eq-preamp-value">0 дБ</output></div><input type="range" id="eq-preamp" class="slider" min="-12" max="12" step="0.5" value="0"></div>
-          <div class="eq-bands" id="eq-bands" role="group" aria-label="Частотные полосы"></div>
           <p id="eq-status" class="eq-caption" role="status"></p>
         </section>
         <div class="setting-row setting-toggle" id="normalize-row">
@@ -166,6 +170,11 @@
         <div class="page-heading"><h1 id="about-heading">О приложении</h1><p>GNEVIFY</p></div>
         <p class="about-copy">Музыкальный плеер. «Моя волна» и «Миксы дня» подбирают музыку по твоим лайкам, сохранённым трекам и прослушиваниям.</p>
         <p class="about-copy">Медиатека и история хранятся на устройстве. Для поиска и прослушивания нужен интернет.</p>
+        <div id="update-controls" class="setting-row" hidden>
+          <p id="updates-installed" class="status"></p>
+          <div class="updates-actions"><button id="updates-check" class="button" type="button">Проверить обновления</button><a id="updates-source" class="button" hidden>Источник AltStore</a></div>
+          <p class="status" id="updates-status" role="status"></p>
+        </div>
         <h2 class="section-title about-heading">Разработчики</h2>
         <ul class="about-credits">
           <li><strong>sinkies</strong><a class="button" href="https://t.me/gnevmods" aria-label="Telegram sinkies">Telegram ↗</a></li>
@@ -245,6 +254,13 @@
       <label class="button file-button" for="vk-import"><span>ВКонтакте · импорт из JSON</span><input type="file" id="vk-import" class="visually-hidden" accept=".json,application/json" aria-describedby="vk-import-help"></label>
       <p class="status" id="vk-import-help">Файл с названиями, исполнителями и длительностью треков. Приложение ищет совпадения в каталоге.</p>
       <label class="button file-button" for="playlist-import"><svg class="icon" aria-hidden="true"><use href="#i-import"/></svg><span>Выбрать файл JSON</span><input type="file" id="playlist-import" class="visually-hidden" accept=".json,.gnevify,application/json"></label>
+    </div>
+  </dialog>
+  <dialog id="updates-dialog" class="task-sheet" aria-labelledby="updates-heading">
+    <div class="task-content">
+      <header class="sheet-header"><h2 id="updates-heading">Доступно обновление</h2></header>
+      <p class="status" id="updates-notes"></p><p class="status" id="updates-hint"></p>
+      <div class="updates-actions"><a id="updates-action" class="button primary">Обновить</a><form method="dialog"><button class="button" type="submit">Позже</button></form></div>
     </div>
   </dialog>
   <div id="toast" class="toast" role="status" aria-atomic="true" hidden></div>

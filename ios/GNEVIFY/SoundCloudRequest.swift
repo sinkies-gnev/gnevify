@@ -23,6 +23,9 @@ enum SoundCloudRequest {
               let host = components.host?.lowercased(), components.fragment == nil,
               components.user == nil, components.password == nil,
               components.port == nil || components.port == 443 else { return false }
+        if host == "raw.githubusercontent.com" {
+            return components.percentEncodedPath == "/sinkies-gnev/gnevify/main/updates/stable.json" && components.query == nil
+        }
         if hosts.contains(host) { return true }
         let path = components.percentEncodedPath
         if host == "open.spotify.com" {
