@@ -1,6 +1,6 @@
 [package]
 name = "gnevify"
-version = "2.1.0"
+version = "2.2.0"
 edition = "2024"
 description = "gnevify — музыкальный плеер SoundCloud"
 
@@ -24,3 +24,6 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 ebur128 = "0.1.11"
 rfd = { version = "0.15.4", default-features = false }
 raw-window-handle = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+semver = "1"

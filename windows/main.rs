@@ -18,6 +18,8 @@ mod track;
 mod wave;
 mod yandex;
 mod spotify;
+#[cfg(windows)]
+mod updates;
 
 use eframe::egui;
 use egui::{Align2, Color32, FontId, Id, Layout, Margin, Mesh, Pos2, Rect, RichText, Rounding, Sense, Shape, Stroke, Vec2};
@@ -29,7 +31,7 @@ use track::{Source, Track};
 
 // ---------- палитра ----------
 const BG: Color32 = Color32::from_gray(10);
-const BG_SIDE: Color32 = Color32::from_gray(14);
+const CANVAS_TOP: Color32 = Color32::from_gray(15);
 const CARD: Color32 = Color32::from_gray(22);
 const CARD_H: Color32 = Color32::from_gray(33);
 // Монохромные акценты (имена сохранены, чтобы не править все вызовы).
@@ -316,6 +318,8 @@ struct MusicApp {
     volume_before_mute: f32,
     art: Option<(egui::TextureHandle, egui::TextureHandle)>,
     intro_started: Option<f64>,
+    #[cfg(windows)]
+    updates: updates::UpdateDialog,
     start: Instant,
 }
 
@@ -401,6 +405,8 @@ impl MusicApp {
             volume_before_mute: volume,
             art: None,
             intro_started: None,
+            #[cfg(windows)]
+            updates: updates::UpdateDialog::default(),
             start: Instant::now(),
         }
     }
@@ -978,14 +984,21 @@ fn current_millis() -> u64 {
 
 
 impl MusicApp {
+    fn update_modal_open(&self) -> bool {
+        #[cfg(windows)]
+        { self.updates.is_open() }
+        #[cfg(not(windows))]
+        { false }
+    }
+
     // ================= ДИЗАЙН =================
 
     // ---- сайдбар ----
     fn draw_sidebar(&mut self, ctx: &egui::Context) {
         egui::SidePanel::left("sidebar")
+            .show_separator_line(false)
             .frame(
                 egui::Frame::default()
-                    .fill(Color32::from_rgba_premultiplied(4, 4, 4, 4))
                     .inner_margin(Margin {
                         left: 14.0,
                         right: 14.0,
@@ -996,7 +1009,7 @@ impl MusicApp {
             .resizable(false)
             .exact_width(206.0)
             .show(ctx, |ui| {
-                lens(ui.painter(), ui.max_rect().expand2(egui::vec2(8.0, 10.0)), 23.0, 0.82);
+                if self.update_modal_open() { ui.disable(); }
                 let (brand, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 63.0), Sense::hover());
                 let (logo, _) = self.dashboard_art(ui.ctx());
                 let mark = Rect::from_center_size(brand.left_center() + egui::vec2(24.0,0.0), Vec2::splat(40.0));
@@ -1047,8 +1060,9 @@ impl MusicApp {
                 // ---- низ: EQ + настройки ----
                 ui.with_layout(Layout::bottom_up(egui::Align::LEFT), |ui| {
                     let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), Sense::click());
-                    let anim = ui.ctx().animate_value_with_time(Id::new("btn_settings"), if resp.hovered() { 1.0 } else { 0.0 }, 0.16);
-                    ui.painter().rect_filled(r, Rounding::same(10.0), gray_alpha(255, (12.0 * anim) as u8));
+                    let anim = ui.ctx().animate_bool_with_time_and_easing(Id::new("btn_settings"), resp.hovered() || resp.has_focus(), 0.17, ease_out);
+                    let press = press_progress(ui, &resp, true);
+                    ui.painter().rect_filled(button_paint_rect(r, press), Rounding::same(10.0), gray_alpha(255, (12.0 * anim + 13.0 * press) as u8));
                     ui.painter().text(egui::pos2(r.left() + 22.0, r.center().y), Align2::CENTER_CENTER, ic::COG, icon_id(16.0), lerp_col(SUBTLE, TEXT, anim));
                     ui.painter().text(egui::pos2(r.left() + 44.0, r.center().y), Align2::LEFT_CENTER, "Настройки", FontId::proportional(13.5), lerp_col(SUBTLE, TEXT, anim));
                     if resp.clicked() {
@@ -1057,8 +1071,9 @@ impl MusicApp {
                     }
                     ui.add_space(6.0);
                     let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), Sense::click());
-                    let anim = ui.ctx().animate_value_with_time(Id::new("btn_eq"), if resp.hovered() { 1.0 } else { 0.0 }, 0.16);
-                    ui.painter().rect_filled(r, Rounding::same(10.0), gray_alpha(255, (12.0 * anim) as u8));
+                    let anim = ui.ctx().animate_bool_with_time_and_easing(Id::new("btn_eq"), resp.hovered() || resp.has_focus(), 0.17, ease_out);
+                    let press = press_progress(ui, &resp, true);
+                    ui.painter().rect_filled(button_paint_rect(r, press), Rounding::same(10.0), gray_alpha(255, (12.0 * anim + 13.0 * press) as u8));
                     // индикатор «EQ включён»
                     if self.player.eq.snapshot().enabled {
                         ui.painter().circle_filled(egui::pos2(r.right() - 14.0, r.center().y), 3.5, GREEN);
@@ -1085,9 +1100,10 @@ impl MusicApp {
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
         let hov = ui.ctx().animate_value_with_time(Id::new(("pl_hov", id)), if ui.rect_contains_pointer(rect) || resp.has_focus() { 1.0 } else { 0.0 }, 0.15);
         let sel = ui.ctx().animate_value_with_time(Id::new(("pl_sel", id)), if selected { 1.0 } else { 0.0 }, 0.2);
-        let bg_a = 11.0 * hov + 10.0 * sel;
+        let press = press_progress(ui, &resp, true);
+        let bg_a = 11.0 * hov + 10.0 * sel + 11.0 * press;
         if bg_a > 0.5 {
-            ui.painter().rect_filled(rect, Rounding::same(10.0), gray_alpha(255, bg_a as u8));
+            ui.painter().rect_filled(button_paint_rect(rect, press), Rounding::same(10.0), gray_alpha(255, bg_a as u8));
         }
         // мини-обложка с градиентом по имени
         let art = Rect::from_min_size(egui::pos2(rect.left() + 4.0, rect.center().y - 15.0), Vec2::splat(30.0));
@@ -1115,14 +1131,15 @@ impl MusicApp {
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
         let hov = ui.ctx().animate_value_with_time(Id::new(("nav_hov", label)), if resp.hovered() { 1.0 } else { 0.0 }, 0.16);
         let sel = ui.ctx().animate_value_with_time(Id::new(("nav_sel", label)), if selected { 1.0 } else { 0.0 }, 0.2);
-        let bg_a = 7.0 * hov + 11.0 * sel;
+        let press = press_progress(ui, &resp, true);
+        let bg_a = 7.0 * hov + 11.0 * sel + 13.0 * press;
         if bg_a > 0.5 {
-            ui.painter().rect_filled(rect, Rounding::same(10.0), gray_alpha(255, bg_a as u8));
+            ui.painter().rect_filled(button_paint_rect(rect, press), Rounding::same(10.0), gray_alpha(255, bg_a as u8));
         }
         if resp.has_focus() {
             ui.painter().rect_stroke(rect.shrink(0.5), 10.0, Stroke::new(1.0_f32, gray_alpha(255, 114)));
         }
-        let dx = hov * 2.0;
+        let dx = hov * 2.0 - press;
         ui.painter().text(egui::pos2(rect.left() + 24.0 + dx, rect.center().y), Align2::CENTER_CENTER, icon, icon_id(17.0), lerp_col(lerp_col(SUBTLE, TEXT, hov), GREEN, sel));
         ui.painter().text(egui::pos2(rect.left() + 50.0 + dx, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(14.0), lerp_col(lerp_col(SUBTLE, TEXT, hov), TEXT, sel));
         if resp.clicked() {
@@ -1132,16 +1149,17 @@ impl MusicApp {
 
     // ---- центральная зона ----
     fn draw_content(&mut self, ctx: &egui::Context) {
-        let t = ease_out((self.view_changed.elapsed().as_secs_f32() / 0.35).min(1.0));
-        let fx = Fx { alpha: 1.0 };
+        let t = ease_out((self.view_changed.elapsed().as_secs_f32() / 0.26).min(1.0));
+        let fx = Fx { alpha: 0.86 + 0.14 * t };
         egui::CentralPanel::default()
             .frame(egui::Frame::default().fill(Color32::TRANSPARENT).inner_margin(Margin { left: 28.0, right: 28.0, top: 22.0, bottom: 12.0 }))
             .show(ctx, |ui| {
-                ui.add_space((1.0 - t) * 16.0);
+                if self.update_modal_open() { ui.disable(); }
+                ui.add_space((1.0 - t) * 8.0);
                 match self.view {
                     View::Wave => self.view_wave(ui, &fx),
                     View::Daily => self.view_daily(ui, &fx),
-                    View::About => Self::view_about(ui, &fx),
+                    View::About => self.view_about(ui, &fx),
                     View::Search => self.view_search(ui, &fx),
                     View::Liked => self.view_liked(ui, &fx),
                     View::Playlist(id) => self.view_playlist(ui, &fx, id),
@@ -1153,7 +1171,7 @@ impl MusicApp {
     fn paint_ambient(ctx: &egui::Context) {
         let bounds = ctx.screen_rect();
         let painter = ctx.layer_painter(egui::LayerId::background()).with_clip_rect(bounds);
-        vgrad(&painter, bounds, Rounding::ZERO, vec![(0.0, Color32::from_gray(15)), (1.0, BG)]);
+        vgrad(&painter, bounds, Rounding::ZERO, vec![(0.0, CANVAS_TOP), (1.0, BG)]);
     }
 
     fn paint_intro(&mut self, ctx: &egui::Context, elapsed: f32) {
@@ -1189,9 +1207,13 @@ impl MusicApp {
         (logo.id(),wave.id())
     }
 
-    fn view_about(ui: &mut egui::Ui, fx: &Fx) {
+    fn view_about(&mut self, ui: &mut egui::Ui, fx: &Fx) {
         Self::page_header(ui, fx, "О приложении", concat!("GNEVIFY · ", env!("CARGO_PKG_VERSION")));
         ui.add_space(12.0);
+        #[cfg(windows)]
+        if ui.button("Проверить обновления").clicked() {
+            self.updates.check(ui.ctx(), true);
+        }
         egui::ScrollArea::vertical().id_salt("about-scroll").show(ui, |ui| {
             let width = ui.available_width().min(600.0);
             ui.allocate_ui_with_layout(egui::vec2(width, 0.0), Layout::top_down(egui::Align::Min), |ui| {
@@ -1367,7 +1389,7 @@ impl MusicApp {
             edit.request_focus();
         }
         if control(ui,find,"Найти",None,true,!self.search_query.trim().is_empty(),fx.alpha).clicked()
-            || edit.lost_focus() && ui.input(|i|i.key_pressed(egui::Key::Enter)) {
+            || ui.is_enabled() && edit.lost_focus() && ui.input(|i|i.key_pressed(egui::Key::Enter)) {
             self.trigger_search();
         }
         ui.add_space(18.0);
@@ -1627,9 +1649,13 @@ impl MusicApp {
         play.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button,true,&track.title));
         let current = self.player.current().is_some_and(|cur|cur.id == track.id);
         let hovered = ui.rect_contains_pointer(rect) || play.has_focus();
-        let highlight = ui.ctx().animate_bool_with_time(id.with("row"),hovered,0.14);
+        let highlight = ui.ctx().animate_bool_with_time(id.with("row"), hovered, 0.14);
+        let selected = ui.ctx().animate_bool_with_time(id.with("current"), current, 0.20);
+        let press = press_progress(ui, &play, true).max(press_progress(ui, &number_play, true));
         let painter = ui.painter().clone();
-        painter.rect_filled(rect,11.0,fade_col(Color32::from_gray(if current {35} else {16+(10.0*highlight) as u8}),fx.alpha));
+        let shade = egui::lerp((16.0 + 10.0 * highlight)..=35.0, selected) + 7.0 * press;
+        painter.rect_filled(button_paint_rect(rect, press * 0.5), 11.0,
+            fade_col(Color32::from_gray(shade.round() as u8), fx.alpha));
         let cover = Rect::from_center_size(egui::pos2(rect.left() + 25.0, center.y), Vec2::splat(36.0));
         self.paint_cover(&painter, cover, 8.0, track.artwork.as_deref(), track_colors(track), fx.alpha);
         if hovered || current {
@@ -1763,12 +1789,13 @@ impl MusicApp {
 
     fn draw_player_bar(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::bottom("transport")
+            .show_separator_line(false)
             .exact_height(94.0)
-            .frame(egui::Frame::none().fill(Color32::from_rgba_premultiplied(3, 3, 3, 3)))
+            .frame(egui::Frame::none())
             .show(ctx, |ui| {
+                if self.update_modal_open() { ui.disable(); }
                 let (area, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 94.0), Sense::hover());
                 let p = ui.painter().clone();
-                lens(&p, area.shrink2(egui::vec2(11.0, 5.0)), 24.0, 1.0);
                 let layout = TransportLayout::new(area);
                 let current = self.player.current().cloned();
                 let dur = self.player.duration();
@@ -1844,6 +1871,7 @@ impl MusicApp {
         let Some(track) = self.player.current().cloned() else { return; };
         egui::TopBottomPanel::bottom("transport_detail").exact_height(174.0)
             .frame(egui::Frame::none()).show(ctx, |ui| {
+            if self.update_modal_open() { ui.disable(); }
             let (bounds, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 174.0), Sense::hover());
             let width = (bounds.width() - 40.0).min(840.0);
             let r = Rect::from_center_size(bounds.center(), egui::vec2(width, 158.0));
@@ -2420,12 +2448,19 @@ impl eframe::App for MusicApp {
         self.player.tick();
         self.service_smart();
 
-        let close_detail = ctx.input(|i| i.key_pressed(egui::Key::Escape))
+        let update_was_open = self.update_modal_open();
+        #[cfg(windows)]
+        self.updates.poll();
+        let update_modal_open = self.update_modal_open();
+        if update_modal_open && !update_was_open {
+            ctx.memory_mut(|memory| memory.stop_text_input());
+        }
+        let close_detail = !update_modal_open && ctx.input(|i| i.key_pressed(egui::Key::Escape))
             && self.add_menu.is_none() && !self.settings_open && !self.eq_open && !self.import_open
             && self.pending_delete.is_none() && self.queue_open;
         if close_detail { self.queue_open = false; }
         let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
-        if ctx.input(|i| i.key_pressed(egui::Key::F11) || (fullscreen && !close_detail && i.key_pressed(egui::Key::Escape) && !self.settings_open && !self.eq_open && self.add_menu.is_none())) {
+        if !update_modal_open && ctx.input(|i| i.key_pressed(egui::Key::F11) || (fullscreen && !close_detail && i.key_pressed(egui::Key::Escape) && !self.settings_open && !self.eq_open && self.add_menu.is_none())) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fullscreen));
         }
         Self::paint_ambient(ctx);
@@ -2440,13 +2475,17 @@ impl eframe::App for MusicApp {
         if self.queue_open { self.draw_queue_panel(ctx); }
         self.draw_sidebar(ctx);
         self.draw_content(ctx);
-        self.draw_add_menu(ctx);
-        self.draw_delete_confirmation(ctx);
-        self.draw_import(ctx);
-        self.draw_settings(ctx);
-        self.draw_eq(ctx);
-        self.draw_toast(ctx);
+        if !self.update_modal_open() {
+            self.draw_add_menu(ctx);
+            self.draw_delete_confirmation(ctx);
+            self.draw_import(ctx);
+            self.draw_settings(ctx);
+            self.draw_eq(ctx);
+            self.draw_toast(ctx);
+        }
         if intro_elapsed < 0.96 { self.paint_intro(ctx, intro_elapsed); }
+        #[cfg(windows)]
+        self.updates.draw(ctx);
 
         let fast = self.player.is_crossfading() || self.toast.is_some() || self.add_menu.is_some();
         ctx.request_repaint_after(if fast || self.view_changed.elapsed() < Duration::from_millis(350) { Duration::from_millis(16) } else { Duration::from_millis(100) });
@@ -2512,14 +2551,27 @@ fn dashboard_card(painter: &egui::Painter, rect: Rect, alpha: f32) {
     lens(painter, rect, 20.0, alpha);
 }
 
+fn button_paint_rect(hitbox: Rect, press: f32) -> Rect {
+    hitbox.shrink(hitbox.width().min(hitbox.height()) * 0.045 * press.clamp(0.0, 1.0))
+}
+
+fn press_progress(ui: &egui::Ui, response: &egui::Response, enabled: bool) -> f32 {
+    // Press takes hold quickly; the release settles more slowly. The hitbox is independent.
+    let down = enabled && response.is_pointer_button_down_on();
+    ui.ctx().animate_bool_with_time_and_easing(
+        response.id.with("press"), down, if down { 0.085 } else { 0.17 }, ease_out,
+    )
+}
+
 fn control(ui: &egui::Ui, r: Rect, label: &str, icon: Option<&str>, primary: bool, enabled: bool, alpha: f32) -> egui::Response {
     let id = ui.id().with(("control", label));
     let response = ui.interact(r,id,if enabled {Sense::click()} else {Sense::hover()});
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled,label));
-    let hover = ui.ctx().animate_bool_with_time(id.with("hover"), enabled && (response.hovered() || response.has_focus()),0.16);
-    let pressed = response.is_pointer_button_down_on();
+    let hover = ui.ctx().animate_bool_with_time_and_easing(id.with("hover"), enabled && (response.hovered() || response.has_focus()), 0.17, ease_out);
+    let press = press_progress(ui, &response, enabled);
+    let r = button_paint_rect(r, press);
     let base = if primary { (92.0, 73.0) } else { (33.0, 26.0) };
-    let offset = if pressed { -7.0 } else { 8.0 * hover };
+    let offset = 8.0 * hover - 16.0 * press;
     let gray = |v: f32| fade_col(Color32::from_gray((v+offset).clamp(0.0,255.0) as u8), alpha * if enabled {1.0} else {0.48});
     let rounding = Rounding::same((r.height().min(r.width()) * 0.5).min(15.0));
     vgrad(ui.painter(),r,rounding,vec![(0.0,gray(base.0)),(1.0,gray(base.1))]);
@@ -2588,6 +2640,18 @@ fn playlist_actions(rect: Rect) -> [Rect;4] {
 #[cfg(test)]
 mod layout_tests {
     use super::*;
+    #[test]
+    fn pressed_button_artwork_stays_inside_its_unchanged_target() {
+        let hitbox = Rect::from_min_size(Pos2::new(12.0, 17.0), Vec2::new(36.0, 44.0));
+        let rest = button_paint_rect(hitbox, 0.0);
+        let partial = button_paint_rect(hitbox, 0.5);
+        let pressed = button_paint_rect(hitbox, 1.0);
+        assert_eq!(rest, hitbox);
+        assert!(hitbox.contains_rect(partial) && partial.contains_rect(pressed));
+        assert!(pressed.width() < partial.width() && partial.width() < rest.width());
+        assert!(pressed.center().distance(hitbox.center()) < 0.01);
+    }
+
     #[test]
     fn sidebar_delete_has_its_own_hitbox() {
         let area = Rect::from_min_size(egui::pos2(14.0,100.0),egui::vec2(178.0,42.0));
@@ -2835,7 +2899,7 @@ fn style_window_chrome(context: &eframe::CreationContext<'_>) {
     let hwnd = window.hwnd.get() as *mut std::ffi::c_void;
     // Win11 DWM: keep native caption controls, Snap Layouts and resize behavior.
     let color = |gray: u32| gray * 0x010101;
-    for (attribute, value) in [(20,1_u32),(34,color(29)),(35,color(BG_SIDE.r() as u32)),(36,color(226))] {
+    for (attribute, value) in [(20,1_u32),(34,color(CANVAS_TOP.r() as u32)),(35,color(CANVAS_TOP.r() as u32)),(36,color(226))] {
         unsafe { DwmSetWindowAttribute(hwnd, attribute, (&value as *const u32).cast(), 4); }
     }
 }
@@ -2935,6 +2999,7 @@ fn main() -> eframe::Result<()> {
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
+            .with_title(if cfg!(windows) { "" } else { "GNEVIFY" })
             .with_inner_size([1240.0, 800.0])
             .with_icon(app_icon())
             .with_min_inner_size([900.0, 620.0]),
@@ -2949,7 +3014,14 @@ fn main() -> eframe::Result<()> {
             style_window_chrome(cc);
             setup_theme(&cc.egui_ctx);
             setup_fonts(&cc.egui_ctx);
-            Ok(Box::new(MusicApp::new()))
+            let app = MusicApp::new();
+            #[cfg(windows)]
+            let app = {
+                let mut app = app;
+                app.updates.check(&cc.egui_ctx, false);
+                app
+            };
+            Ok(Box::new(app))
         }),
     )
 }

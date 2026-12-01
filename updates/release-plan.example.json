@@ -1,0 +1,28 @@
+{
+  "windows": {
+    "version": "2.2.0",
+    "tag": "updates-v1",
+    "notes": "",
+    "sha256": "REPLACE_WITH_REVIEWED_WINDOWS_SHA256"
+  },
+  "android": {
+    "version": "1.4.3",
+    "tag": "updates-v1",
+    "notes": "",
+    "sha256": "REPLACE_WITH_REVIEWED_ANDROID_SHA256"
+  },
+  "ios": {
+    "version": "1.4.3",
+    "tag": "updates-v1",
+    "notes": "",
+    "sha256": "REPLACE_WITH_REVIEWED_ALTSTORE_IPA_SHA256",
+    "buildVersion": "8",
+    "minOSVersion": "16.0"
+  },
+  "macos": {
+    "version": "1.1.0",
+    "tag": "updates-v1",
+    "notes": "",
+    "sha256": "REPLACE_WITH_REVIEWED_MACOS_SHA256"
+  }
+}
