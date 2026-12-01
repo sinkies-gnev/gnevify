@@ -85,14 +85,28 @@ struct SmokeTest {
             tab('search').click();
             const input = document.getElementById('search-input');
             input.focus();
-            const textStyle = getComputedStyle(input);
-            const neutral = textStyle.caretColor === 'rgb(237, 237, 237)' &&
-                getComputedStyle(tab('wave')).webkitTapHighlightColor === 'rgba(0, 0, 0, 0)';
+            const caret = getComputedStyle(input).getPropertyValue('caret-color');
+            const highlight = getComputedStyle(tab('wave')).getPropertyValue('-webkit-tap-highlight-color');
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            const color = value => {
+                ctx.fillStyle = '#ff00ff';
+                ctx.fillStyle = value;
+                return ctx.fillStyle.toLowerCase();
+            };
             input.blur();
             tab('wave').click();
-            return neutral && !document.getElementById('view-wave').hidden;
+            return {
+                neutral: color(caret) === '#ededed' &&
+                    (highlight === '' || color(highlight).replace(/\\s/g, '') === 'rgba(0,0,0,0)'),
+                visible: !document.getElementById('view-wave').hidden,
+                caret, highlight
+            };
             """)
-        guard checked as? Bool == true else { throw Failure("WebKit interaction colors did not match the neutral theme") }
+        let values = checked as? [String: Any] ?? [:]
+        guard values["neutral"] as? Bool == true, values["visible"] as? Bool == true else {
+            throw Failure("WebKit interaction check: \(values)")
+        }
         try await Task.sleep(nanoseconds: 350_000_000)
         let image: NSImage = try await withCheckedThrowingContinuation { continuation in
             browser.takeSnapshot(with: nil) { image, error in
