@@ -1,0 +1,34 @@
+{
+  "name": "GNEVIFY",
+  "identifier": "com.gnevify.altstore",
+  "website": "https://github.com/sinkies-gnev/gnevify",
+  "iconURL": "https://raw.githubusercontent.com/sinkies-gnev/gnevify/main/ios/web/logo.png",
+  "apps": [
+    {
+      "name": "GNEVIFY",
+      "bundleIdentifier": "com.gnevify.ios",
+      "developerName": "sinkies-gnev",
+      "localizedDescription": "GNEVIFY music player for iPhone.",
+      "iconURL": "https://raw.githubusercontent.com/sinkies-gnev/gnevify/main/ios/web/logo.png",
+      "versions": [
+        {
+          "version": "1.4.3",
+          "buildVersion": "8",
+          "date": "2026-12-01",
+          "localizedDescription": "Добавлена автоматическая проверка обновлений и окно с номером версии, описанием и кнопкой «Позже».",
+          "downloadURL": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v1/GNEVIFY-AltStore.ipa",
+          "size": 820518,
+          "sha256": "2643113b506908ac3ad9169023e1959a633d6d9d8bf7e4b4c9d2ddad5f407eea",
+          "minOSVersion": "16.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [
+          "com.apple.security.application-groups"
+        ],
+        "privacy": {}
+      }
+    }
+  ],
+  "news": []
+}

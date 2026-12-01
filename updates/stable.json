@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "windows": {
+    "version": "2.2.0",
+    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v1/gnevify-windows.exe",
+    "notes": "Добавлена автоматическая проверка обновлений и окно с номером версии, описанием и кнопкой «Позже»."
+  },
+  "android": {
+    "version": "1.4.3",
+    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v1/GNEVIFY-android.apk",
+    "notes": "Добавлена автоматическая проверка обновлений и окно с номером версии, описанием и кнопкой «Позже»."
+  },
+  "ios": {
+    "version": "1.4.3",
+    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v1/GNEVIFY-AltStore.ipa",
+    "notes": "Добавлена автоматическая проверка обновлений и окно с номером версии, описанием и кнопкой «Позже»."
+  },
+  "macos": {
+    "version": "1.1.0",
+    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v1/GNEVIFY-macOS.dmg",
+    "notes": "Добавлена автоматическая проверка обновлений и окно с номером версии, описанием и кнопкой «Позже»."
+  }
+}
