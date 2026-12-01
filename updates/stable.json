@@ -1,23 +1,23 @@
 {
   "schema": 1,
   "windows": {
-    "version": "2.2.0",
-    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v1/gnevify-windows.exe",
-    "notes": "Добавлена автоматическая проверка обновлений и окно с номером версии, описанием и кнопкой «Позже»."
+    "version": "2.2.1",
+    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v2/gnevify-windows.exe",
+    "notes": "Добавлен импорт публичных плейлистов ВКонтакте по ссылке. Приложение сохраняет найденные в каталоге треки в исходном порядке и показывает, сколько записей пропущено."
   },
   "android": {
-    "version": "1.4.3",
-    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v1/GNEVIFY-android.apk",
-    "notes": "Добавлена автоматическая проверка обновлений и окно с номером версии, описанием и кнопкой «Позже»."
+    "version": "1.4.4",
+    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v2/GNEVIFY-android.apk",
+    "notes": "Добавлен импорт публичных плейлистов ВКонтакте по ссылке. Приложение сохраняет найденные в каталоге треки в исходном порядке и показывает, сколько записей пропущено."
   },
   "ios": {
-    "version": "1.4.3",
-    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v1/GNEVIFY-AltStore.ipa",
-    "notes": "Добавлена автоматическая проверка обновлений и окно с номером версии, описанием и кнопкой «Позже»."
+    "version": "1.4.4",
+    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v2/GNEVIFY-AltStore.ipa",
+    "notes": "Добавлен импорт публичных плейлистов ВКонтакте по ссылке. Приложение сохраняет найденные в каталоге треки в исходном порядке и показывает, сколько записей пропущено."
   },
   "macos": {
-    "version": "1.1.0",
-    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v1/GNEVIFY-macOS.dmg",
-    "notes": "Добавлена автоматическая проверка обновлений и окно с номером версии, описанием и кнопкой «Позже»."
+    "version": "1.1.1",
+    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v2/GNEVIFY-macOS.dmg",
+    "notes": "Добавлен импорт публичных плейлистов ВКонтакте по ссылке. Приложение сохраняет найденные в каталоге треки в исходном порядке и показывает, сколько записей пропущено."
   }
 }

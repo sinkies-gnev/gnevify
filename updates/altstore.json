@@ -12,13 +12,13 @@
       "iconURL": "https://raw.githubusercontent.com/sinkies-gnev/gnevify/main/ios/web/logo.png",
       "versions": [
         {
-          "version": "1.4.3",
-          "buildVersion": "8",
+          "version": "1.4.4",
+          "buildVersion": "9",
           "date": "2026-12-01",
-          "localizedDescription": "Добавлена автоматическая проверка обновлений и окно с номером версии, описанием и кнопкой «Позже».",
-          "downloadURL": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v1/GNEVIFY-AltStore.ipa",
-          "size": 820518,
-          "sha256": "2643113b506908ac3ad9169023e1959a633d6d9d8bf7e4b4c9d2ddad5f407eea",
+          "localizedDescription": "Добавлен импорт публичных плейлистов ВКонтакте по ссылке. Приложение сохраняет найденные в каталоге треки в исходном порядке и показывает, сколько записей пропущено.",
+          "downloadURL": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v2/GNEVIFY-AltStore.ipa",
+          "size": 849219,
+          "sha256": "27e34ba889212bc9b07e2b411215ddce77e462bcdf4b2dd3b9df7d35755ddfab",
           "minOSVersion": "16.0"
         }
       ],
