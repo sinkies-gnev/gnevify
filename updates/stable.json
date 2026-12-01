@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "windows": {
-    "version": "2.2.2",
-    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v3/gnevify-windows.exe",
-    "notes": "Исправлена проверка обновлений Windows при чтении общего файла версий."
+    "version": "2.2.3",
+    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v4/gnevify-windows.exe",
+    "notes": "Контрольный выпуск для проверки канала обновлений GNEVIFY на Windows."
   },
   "android": {
     "version": "1.4.4",

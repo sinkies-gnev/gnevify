@@ -1,9 +1,9 @@
 {
   "windows": {
-    "version": "2.2.2",
-    "tag": "updates-v3",
-    "notes": "Исправлена проверка обновлений Windows при чтении общего файла версий.",
-    "sha256": "0c713fa0188145dbab1a7b288bf2b9d47d450922f72de84c89b5e4ae4b6a8127"
+    "version": "2.2.3",
+    "tag": "updates-v4",
+    "notes": "Контрольный выпуск для проверки канала обновлений GNEVIFY на Windows.",
+    "sha256": "b70bd1776f0bc0de56513c2f0d6a70ab543fbdf5bd5b4109fb9718f0ce740205"
   },
   "android": {
     "version": "1.4.4",
