@@ -24,9 +24,22 @@ const getVKPlaylist = w.GnevifyNative?.vkPlaylist
  ? async url => JSON.parse(await nativeGet('vkPlaylist',url,32000))
  : w.GnevifyVK?.vkPlaylist ? async url => JSON.parse(await nativeGet('vkPlaylist',url,32000,w.GnevifyVK)) : undefined;
 const base='https://api-v2.soundcloud.com';
+const catalogKey='gnevify.catalog-client';
+const catalogId=value=>typeof value==='string'&&/^[A-Za-z0-9]{32}$/.test(value.trim())?value.trim():'';
+let savedClient='';
+try {
+ savedClient=catalogId(w.localStorage.getItem(catalogKey));
+ if(!savedClient){const bundled=catalogId(w.GnevifyPublicClient);if(bundled){w.localStorage.setItem(catalogKey,bundled);savedClient=bundled;}}
+}catch{/* bundled catalog remains usable if storage is unavailable */}
+function configureCatalog(value){
+ const id=catalogId(value);
+ if(!id)throw new Error('Client ID должен содержать 32 латинские буквы или цифры.');
+ try{w.localStorage.setItem(catalogKey,id);}catch{throw new Error('Не удалось сохранить настройку каталога на устройстве.');}
+ savedClient=id;
+}
 function client(){
- const value=w.GnevifyPublicClient;
- if(typeof value!=='string'||!value.trim())throw new Error('Каталог не настроен в этой сборке');
+ const value=savedClient||w.GnevifyPublicClient;
+ if(typeof value!=='string'||!value.trim())throw new Error('Каталог не настроен. Открой «Настройки → Музыкальный каталог».');
  return value.trim();
 }
 async function api(path,params={},origin=base){const url=new URL(path,origin);url.searchParams.set('client_id',client());for(const [k,v] of Object.entries(params))if(v!==undefined&&v!=='')url.searchParams.set(k,v);return JSON.parse(await get(url.href));}
@@ -92,5 +105,5 @@ async function stream(value){
  if(value.stream){try{return await resolve(value);}catch{/* resolve expired metadata again */}}
  return resolve(await track(value.id));
 }
-w.GnevifyProvider={track,related,search,searchPlaylists,playlist,artistTracks,charts,groups,stream,get,searchRaw,getVKPlaylist};
+w.GnevifyProvider={track,related,search,searchPlaylists,playlist,artistTracks,charts,groups,stream,get,searchRaw,getVKPlaylist,configureCatalog,hasCatalog:()=>!!(savedClient||catalogId(w.GnevifyPublicClient))};
 })(window);
