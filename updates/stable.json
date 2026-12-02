@@ -17,7 +17,7 @@
   },
   "macos": {
     "version": "1.1.1",
-    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v4/GNEVIFY-macOS.dmg",
+    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v2/GNEVIFY-macOS.dmg",
     "notes": "Добавлен импорт публичных плейлистов ВКонтакте по ссылке. Приложение сохраняет найденные в каталоге треки в исходном порядке и показывает, сколько записей пропущено."
   }
 }

@@ -14,7 +14,7 @@
         {
           "version": "1.4.5",
           "buildVersion": "10",
-          "date": "2026-12-01",
+          "date": "2026-12-02",
           "localizedDescription": "Настройка музыкального каталога сохраняется на Android и iPhone между обновлениями. Введите Client ID один раз в Настройках, затем поиск и воспроизведение работают после обновления.",
           "downloadURL": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v5/GNEVIFY-AltStore.ipa",
           "size": 849944,
