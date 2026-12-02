@@ -6,18 +6,18 @@
     "notes": "Контрольный выпуск для проверки канала обновлений GNEVIFY на Windows."
   },
   "android": {
-    "version": "1.4.4",
-    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v2/GNEVIFY-android.apk",
-    "notes": "Добавлен импорт публичных плейлистов ВКонтакте по ссылке. Приложение сохраняет найденные в каталоге треки в исходном порядке и показывает, сколько записей пропущено."
+    "version": "1.4.5",
+    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v5/GNEVIFY-android.apk",
+    "notes": "Настройка музыкального каталога сохраняется на Android и iPhone между обновлениями. Введите Client ID один раз в Настройках, затем поиск и воспроизведение работают после обновления."
   },
   "ios": {
-    "version": "1.4.4",
-    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v2/GNEVIFY-AltStore.ipa",
-    "notes": "Добавлен импорт публичных плейлистов ВКонтакте по ссылке. Приложение сохраняет найденные в каталоге треки в исходном порядке и показывает, сколько записей пропущено."
+    "version": "1.4.5",
+    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v5/GNEVIFY-AltStore.ipa",
+    "notes": "Настройка музыкального каталога сохраняется на Android и iPhone между обновлениями. Введите Client ID один раз в Настройках, затем поиск и воспроизведение работают после обновления."
   },
   "macos": {
     "version": "1.1.1",
-    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v2/GNEVIFY-macOS.dmg",
+    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v4/GNEVIFY-macOS.dmg",
     "notes": "Добавлен импорт публичных плейлистов ВКонтакте по ссылке. Приложение сохраняет найденные в каталоге треки в исходном порядке и показывает, сколько записей пропущено."
   }
 }
