@@ -26,6 +26,16 @@ class BundleTests(unittest.TestCase):
             self.assertEqual((self.target / name).read_bytes(), (self.source / name).read_bytes())
         self.assertNotIn("LOCAL_ONLY", (self.target / "provider.js").read_text())
 
+    def test_explicit_release_client_is_validated_and_bundled(self):
+        client = "A" * 32
+        with self.assertRaisesRegex(ValueError, "Client ID"):
+            build.stage_web(self.source, self.target, catalog_client="bad")
+        self.assertFalse(self.target.exists())
+        build.stage_web(self.source, self.target, catalog_client=client)
+        self.assertEqual((self.target / "provider.js").read_text(),
+                         f'window.GnevifyPublicClient = "{client}";\n')
+        self.assertNotIn("LOCAL_ONLY", (self.target / "provider.js").read_text())
+
     def test_staging_rejects_missing_assets(self):
         (self.source / "index.html").unlink()
         with self.assertRaisesRegex(ValueError, "index.html"):

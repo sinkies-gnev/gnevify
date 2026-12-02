@@ -7,4 +7,4 @@ cargo test --locked --release
 cargo build --locked --release
 ```
 
-Результат: `target/release/gnevify.exe`. Чтобы указать собственный SoundCloud client ID, задай `GNEVIFY_SC_CLIENT_ID` перед сборкой или введи его в настройках запущенного приложения. Не добавляй локальные значения в Git.
+Результат: `target/release/gnevify.exe`. Чтобы указать собственный SoundCloud client ID, задай `GNEVIFY_SC_CLIENT_ID` перед сборкой. Не добавляй локальные значения в Git.

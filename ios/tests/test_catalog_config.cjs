@@ -19,15 +19,19 @@ test('a configured installation seeds storage and playback catalog survives a pu
  const after=boot(storage); await after.api.search('artist');
  assert.equal(after.calls[0].searchParams.get('client_id'),first);
 });
-test('public install accepts a local setting, keeps previous value for malformed input, and persists it',async()=>{
- const storage=store();const app=boot(storage);
- await assert.rejects(app.api.search('artist'),/Настройки/);assert.equal(app.calls.length,0);
- app.api.configureCatalog(` ${second} `);
- assert.throws(()=>app.api.configureCatalog('invalid'));
- const next=boot(storage,first);await next.api.search('artist');assert.equal(next.calls[0].searchParams.get('client_id'),second);
+test('a bundled release replaces an obsolete value without manual input',async()=>{
+ const storage=store();storage.setItem('gnevify.catalog-client',first);
+ const app=boot(storage,second);await app.api.search('artist');
+ assert.equal(app.calls[0].searchParams.get('client_id'),second);
+ assert.equal(storage.getItem('gnevify.catalog-client'),second);
+ assert.equal(typeof app.api.configureCatalog,'undefined');
+ assert.doesNotMatch(fs.readFileSync(`${__dirname}/../web/index.html`,'utf8'), /id="catalog-client"/);
 });
-test('broken web storage does not block a configured package or claim a save succeeded',async()=>{
+test('no bundle and no saved ID yields an error without a broken request',async()=>{
+ const app=boot(store());await assert.rejects(app.api.search('artist'),/Каталог недоступен/);
+ assert.equal(app.calls.length,0);
+});
+test('broken storage does not block a configured package',async()=>{
  const storage={getItem(){throw Error('unavailable')},setItem(){throw Error('unavailable')}};
  const app=boot(storage,first); await app.api.search('artist');assert.equal(app.calls[0].searchParams.get('client_id'),first);
- assert.throws(()=>app.api.configureCatalog(second),/сохранить/);
 });

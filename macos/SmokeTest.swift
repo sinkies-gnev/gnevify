@@ -72,9 +72,17 @@ struct SmokeTest {
     static func run(in browser: WKWebView) async throws {
         let ready = try await javascript(browser, """
             return document.title === 'GNEVIFY' && typeof window.GnevifyBack === 'function' &&
-                  typeof window.GnevifyNative?.request === 'function' && !window.GnevifyPublicClient;
+                  typeof window.GnevifyNative?.request === 'function' &&
+                  !document.getElementById('catalog-client');
             """)
         guard ready as? Bool == true else { throw Failure("Bundled UI or bridge did not initialize") }
+        if ProcessInfo.processInfo.environment["GNEVIFY_VERIFY_CATALOG"] == "1" {
+            let found = try await javascript(browser, """
+                const rows = await window.GnevifyProvider.search('ONDA ANDAR');
+                return Array.isArray(rows) && rows.length > 0;
+                """)
+            guard found as? Bool == true else { throw Failure("Configured catalog search returned no playable results") }
+        }
         let bridge = try await javascript(browser, """
             const reply = window.GnevifyReply;
             try {

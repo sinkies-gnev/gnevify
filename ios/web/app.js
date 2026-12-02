@@ -695,20 +695,6 @@ if(normalizeInput){
 }
 on('wave-mix','click',()=>{if(!mixSupported)return;cancelOverlap();mixEnabled=!mixEnabled;save('mix',mixEnabled);if(mixEnabled&&!dryMix)enableDSP();paintMix();});
 on('crossfade','input',e=>{if(!mixSupported)return;cancelOverlap();crossfade=clamp(Math.round(Number(e.target.value)||0),0,12);save('crossfade',crossfade);if(crossfade&&!dryMix)enableDSP();paintMix();});
-const catalogForm=$('catalog-config');
-if(catalogForm&&typeof S.configureCatalog==='function'){
- const input=$('catalog-client');
- const showCatalogStatus=message=>text('catalog-config-status',message || (S.hasCatalog()?'Каталог настроен на этом устройстве.':'Введи Client ID для доступа к музыкальному каталогу.'));
- showCatalogStatus();
- catalogForm.addEventListener('submit',event=>{
-  event.preventDefault();
-  try{
-   S.configureCatalog(input.value);
-   input.value='';
-   showCatalogStatus('Настройка сохранена. Можно открыть поиск и включить музыку.');
-  }catch(error){showCatalogStatus(error.message);}
- });
-}
 bindEqualizer(changeAudioEQ);eqStatus();
 window.GnevifyWidgetCommand=command=>{
  if(command==='open'){const dialog=$('now-playing');if(q?.items[q.at]&&!dialog.open)dialog.showModal();return true;}

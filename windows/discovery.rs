@@ -47,7 +47,7 @@ pub fn search_playlists(sc: &mut ScClient, query: &str) -> Result<Vec<PlaylistSu
 
 fn get(sc: &mut ScClient, path: &str, query: &str) -> Result<Value, String> {
     let client_id = urlencode(&sc.client_id);
-    sc.get_json_with_refresh(&format!(
+    sc.get_json(&format!(
         "{API}{path}?client_id={client_id}&app_locale=en{query}"
     ))
     .map_err(|error| {

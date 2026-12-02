@@ -199,7 +199,7 @@ test('empty provider configuration fails before making a request',async()=>{
  const context={GnevifyEngine:{parse:()=>null},GnevifyPublicClient:'',fetch:()=>{throw Error('request should not run')}};
  context.window=context;context.URL=URL;
  vm.runInNewContext(source,context);
- await assert.rejects(()=>context.GnevifyProvider.search('fixture'),/Каталог не настроен/);
+ await assert.rejects(()=>context.GnevifyProvider.search('fixture'),/Каталог недоступен/);
 });
 
 

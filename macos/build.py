@@ -4,6 +4,7 @@ import argparse
 import base64
 import binascii
 import hashlib
+import os
 from pathlib import Path
 import plistlib
 import re
@@ -115,13 +116,21 @@ def check_files(root, names):
         raise ValueError(f"Missing or invalid inputs in {root}: {', '.join(invalid)}")
 
 
-def stage_web(source, target):
+def provider_script(catalog_client):
+    if not catalog_client:
+        return EMPTY_PROVIDER
+    if not re.fullmatch(r"[A-Za-z0-9]{32}", catalog_client):
+        raise ValueError("Invalid catalog Client ID")
+    return f'window.GnevifyPublicClient = "{catalog_client}";\n'
+
+
+def stage_web(source, target, *, catalog_client=""):
+    provider = provider_script(catalog_client)
     check_files(source, WEB_ASSETS)
     target.mkdir(parents=True)
     for name in WEB_ASSETS:
         shutil.copyfile(source / name, target / name)
-    # A developer's configured provider.js must never enter the public app bundle.
-    (target / "provider.js").write_text(EMPTY_PROVIDER, encoding="utf-8")
+    (target / "provider.js").write_text(provider, encoding="utf-8")
 
 
 def vk_playlist_inputs(ios_sources):
@@ -144,7 +153,7 @@ def make_icon(icon, resources, work):
     run("iconutil", "-c", "icns", "-o", resources / "GNEVIFY.icns", iconset)
 
 
-def build(output, web_source, request_source, icon_source, metadata, sparkle_archive):
+def build(output, web_source, request_source, icon_source, metadata, sparkle_archive, catalog_client):
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="gnevify-", dir=output.parent) as temporary:
@@ -155,7 +164,7 @@ def build(output, web_source, request_source, icon_source, metadata, sparkle_arc
         resources = contents / "Resources"
         executable = contents / "MacOS" / "GNEVIFY"
         executable.parent.mkdir(parents=True)
-        stage_web(web_source, resources / "web")
+        stage_web(web_source, resources / "web", catalog_client=catalog_client)
         with (contents / "Info.plist").open("wb") as info:
             plistlib.dump(metadata, info)
         vk_swift, vk_dom = vk_playlist_inputs(request_source.parent)
@@ -203,6 +212,8 @@ def main():
     parser.add_argument("--sparkle-local-test", action="store_true", help="isolated bundle ID with a localhost HTTP appcast")
     args = parser.parse_args()
     try:
+        catalog_client = os.environ.get("GNEVIFY_SC_CLIENT_ID", "")
+        provider_script(catalog_client)
         check_files(args.web_source, WEB_ASSETS)
         for path in (args.request_source, args.icon_source, *vk_playlist_inputs(args.request_source.parent)):
             check_files(path.parent, (path.name,))
@@ -222,7 +233,7 @@ def main():
         elif args.output.suffix.lower() != ".dmg":
             parser.error("--output must name a .dmg file")
         else:
-            build(args.output, args.web_source, args.request_source, args.icon_source, metadata, args.sparkle_archive)
+            build(args.output, args.web_source, args.request_source, args.icon_source, metadata, args.sparkle_archive, catalog_client)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"macOS build failed: {error}\n")
 

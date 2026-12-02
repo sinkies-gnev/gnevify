@@ -128,8 +128,6 @@ pub struct Playlist {
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 struct Config {
     #[serde(default)]
-    sc_client_id: String,
-    #[serde(default)]
     volume: f32,
     #[serde(default)]
     liked: Vec<Track>,
@@ -152,7 +150,6 @@ fn normalization_default() -> bool { true }
 impl Default for Config {
     fn default() -> Self {
         Self {
-            sc_client_id: String::new(),
             volume: 0.8,
             liked: vec![],
             playlists: vec![],
@@ -202,11 +199,7 @@ impl Config {
         std::fs::rename(&temp, &path).map_err(|e| e.to_string())
     }
     fn effective_sc_id(&self) -> String {
-        if self.sc_client_id.trim().is_empty() {
-            sc::DEFAULT_CLIENT_ID.to_string()
-        } else {
-            self.sc_client_id.trim().to_string()
-        }
+        sc::DEFAULT_CLIENT_ID.to_owned()
     }
 }
 
@@ -249,7 +242,6 @@ enum ApiMsg {
     WaveResult(u64, Result<(Vec<Track>, bool), String>),
     SmartResult(u64, Vec<Track>),
     DailyResult(Result<recommendations::Daily, String>),
-    ScIdUpdated(String),
     TrackRefreshed(u64, Result<Box<Track>, String>),
 }
 
@@ -316,7 +308,6 @@ struct MusicApp {
     /// Режим «Микс»: выстраивает очередь по тональностям/BPM.
     settings_open: bool,
     eq_open: bool,
-    sc_id_input: String,
     /// Snapshot of the clicked track, independent of the current screen or queue.
     add_menu: Option<(Track, Pos2)>,
     covers: artwork::Covers,
@@ -406,7 +397,6 @@ impl MusicApp {
             api_error: None,
             settings_open: false,
             eq_open: false,
-            sc_id_input: String::new(),
             add_menu: None,
             covers: artwork::Covers::new(),
             queue_open: false,
@@ -650,7 +640,6 @@ impl MusicApp {
 
     fn try_save_config(&self) -> Result<(), String> {
         let cfg = Config {
-            sc_client_id: self.config.sc_client_id.clone(),
             volume: if self.player.volume > 0.0 { self.player.volume } else { self.volume_before_mute },
             liked: self.config.liked.clone(),
             playlists: self.config.playlists.clone(),
@@ -690,9 +679,8 @@ impl MusicApp {
         let http = self.sc_http.clone();
         let cid = self.config.effective_sc_id();
         thread::spawn(move || {
-            let mut client = sc::ScClient::new(http, cid.clone());
+            let mut client = sc::ScClient::new(http, cid);
             let result = job(&mut client);
-            if client.client_id != cid { let _ = tx.send(ApiMsg::ScIdUpdated(client.client_id)); }
             let _ = tx.send(result);
         });
     }
@@ -713,9 +701,8 @@ impl MusicApp {
         let http = self.sc_http.clone();
         let cid = self.config.effective_sc_id();
         thread::spawn(move || {
-            let mut client = sc::ScClient::new(http, cid.clone());
+            let mut client = sc::ScClient::new(http, cid);
             let result = wave::build(&mut client, seeds, &recent, &familiar);
-            if client.client_id != cid { let _ = tx.send(ApiMsg::ScIdUpdated(client.client_id)); }
             let _ = tx.send(ApiMsg::WaveResult(request, result));
         });
     }
@@ -935,11 +922,6 @@ impl MusicApp {
                     Err(error) => self.wave_error = Some(error),
                 }
             }
-            ApiMsg::ScIdUpdated(new_id) => {
-                self.config.sc_client_id = new_id;
-                self.player.set_soundcloud_id(self.config.effective_sc_id());
-                self.save_config();
-            }
             ApiMsg::TrackRefreshed(epoch, res) => {
                 if epoch != self.player.playback_epoch || !self.player.downloading { return; }
                 match res {
@@ -1102,7 +1084,6 @@ impl MusicApp {
                     ui.painter().text(egui::pos2(r.left() + 22.0, r.center().y), Align2::CENTER_CENTER, ic::COG, icon_id(16.0), lerp_col(SUBTLE, TEXT, anim));
                     ui.painter().text(egui::pos2(r.left() + 44.0, r.center().y), Align2::LEFT_CENTER, "Настройки", FontId::proportional(13.5), lerp_col(SUBTLE, TEXT, anim));
                     if resp.clicked() {
-                        self.sc_id_input = self.config.sc_client_id.clone();
                         self.settings_open = true;
                     }
                     ui.add_space(6.0);
@@ -2357,38 +2338,9 @@ impl MusicApp {
                     self.eq_open = true;
                 }
 
-                // ---- ПОДКЛЮЧЕНИЕ ----
-                ui.add_space(16.0);
-                ui.label(RichText::new("МУЗЫКАЛЬНЫЙ КАТАЛОГ").size(10.5).color(SUBTLE));
-                ui.add_space(8.0);
-                ui.label(RichText::new("client_id (необязательно)").strong().size(13.5).color(TEXT));
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.sc_id_input)
-                            .hint_text("Пусто = встроенный ключ")
-                            .desired_width(ui.available_width() - 150.0)
-                            .clip_text(true)
-                            .font(FontId::proportional(13.0))
-                            .text_color(TEXT)
-                            .frame(false),
-                    );
-                    if ghost_button(ui, "\u{2398} Вставить", 96.0).clicked() {
-                        if let Some(text) = read_clipboard() {
-                            self.sc_id_input = text;
-                        }
-                    }
-                });
-                ui.add_space(6.0);
-                ui.label(RichText::new("Ключ обновляется автоматически. Заполняйте, только если поиск перестал работать.").color(SUBTLE).size(10.5));
                 ui.add_space(16.0);
                 ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                     if accent_button(ui, "Сохранить", 124.0).clicked() {
-                        let id = self.sc_id_input.trim().to_string();
-                        if !id.is_empty() {
-                            self.config.sc_client_id = id;
-                            self.player.set_soundcloud_id(self.config.effective_sc_id());
-                        }
                         self.save_config();
                         self.push_toast("Настройки сохранены", true);
                         self.settings_open = false;

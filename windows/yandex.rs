@@ -6,7 +6,7 @@ use crate::sc::{self, ScClient};
 use crate::track::Track;
 use reqwest::redirect::Policy;
 use reqwest::{
-    StatusCode, Url,
+    Url,
     blocking::{Client, Response},
 };
 use serde_json::Value;
@@ -54,7 +54,6 @@ pub(crate) fn match_catalog(
     entries: Vec<ImportTrack>,
     total: usize,
 ) -> Result<(String, Vec<Track>, usize), String> {
-    let mut refreshed = false;
     resolve_entries(title, entries, total, |query, entry| {
         let mut queries = vec![query.to_owned()];
         let full_title = entry
@@ -76,18 +75,7 @@ pub(crate) fn match_catalog(
         }
         let mut candidates = Vec::new();
         for query in queries {
-            let mut response = search(client, &query)?;
-            if !refreshed
-                && matches!(
-                    response.status(),
-                    StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
-                )
-            {
-                client.client_id =
-                    sc::refresh_client_id(&client.http).map_err(|e| format!("Каталог: {e}"))?;
-                refreshed = true;
-                response = search(client, &query)?;
-            }
+            let response = search(client, &query)?;
             let result = read_json(response, "Каталог")?;
             candidates.extend(
                 result

@@ -2,7 +2,7 @@
 //!
 //! Основной сайт soundcloud.com в РФ заблокирован, но API-хосты
 //! (api-v2.soundcloud.com) и CDN (playback.media-streaming.soundcloud.cloud)
-//! доступны. client_id добывается из веб-архива, если встроенный протух.
+//! доступны. Client ID задаётся при сборке приложения.
 
 use crate::player::PlayerEvent;
 use crate::track::{ScMeta, Source, Track};
@@ -29,7 +29,7 @@ impl ScClient {
         Self { http, client_id }
     }
 
-    fn get_json(&self, url: &str) -> Result<Value, String> {
+    pub(crate) fn get_json(&self, url: &str) -> Result<Value, String> {
         let resp = self
             .http
             .get(url)
@@ -46,22 +46,6 @@ impl ScClient {
             .map_err(|e| format!("ответ не JSON: {}", e.without_url()))
     }
 
-    /// GET с автообновлением client_id при 401/403 и одним повтором.
-    pub(crate) fn get_json_with_refresh(&mut self, url: &str) -> Result<Value, String> {
-        match self.get_json(url) {
-            Ok(v) => Ok(v),
-            Err(e) if e.contains("HTTP 401") || e.contains("HTTP 403") => {
-                let new_id = refresh_client_id(&self.http)?;
-                self.client_id = new_id;
-                let url2 = url_reclient(url, &self.client_id);
-                self.get_json(&url2).map_err(|_| {
-                    "SoundCloud отклонил ключ даже после обновления. Вставьте свежий client_id в настройках".to_string()
-                })
-            }
-            Err(e) => Err(e),
-        }
-    }
-
     /// Поиск треков.
     pub fn search(&mut self, q: &str, limit: u32) -> Result<Vec<Track>, String> {
         if q.trim().is_empty() {
@@ -72,7 +56,7 @@ impl ScClient {
             "https://api-v2.soundcloud.com/search/tracks?q={}&limit={}&client_id={}&app_locale=en",
             enc, limit, self.client_id
         );
-        let v = self.get_json_with_refresh(&url)?;
+        let v = self.get_json(&url)?;
         let cid = self.client_id.clone();
         Ok(parse_tracks(&v, &cid))
     }
@@ -102,7 +86,7 @@ impl ScClient {
             "https://api-v2.soundcloud.com/charts?kind=trending&genre=soundcloud%3Agenres%3Aall-music&limit={}&client_id={}&app_locale=en",
             limit, self.client_id
         );
-        let v = self.get_json_with_refresh(&url)?;
+        let v = self.get_json(&url)?;
         let cid = self.client_id.clone();
         let arr = match v.get("collection").and_then(|c| c.as_array()) {
             Some(a) => a,
@@ -117,22 +101,6 @@ impl ScClient {
             }
         }
         Ok(out)
-    }
-}
-
-/// Заменяет client_id=... в URL на новый.
-fn url_reclient(url: &str, new_id: &str) -> String {
-    if let Some(pos) = url.find("client_id=") {
-        let rest = &url[pos + "client_id=".len()..];
-        let end = rest.find('&').unwrap_or(rest.len());
-        format!(
-            "{}{}{}",
-            &url[..pos + "client_id=".len()],
-            new_id,
-            &rest[end..]
-        )
-    } else {
-        url.to_string()
     }
 }
 
@@ -231,11 +199,11 @@ pub fn refresh_track(
         .send()
         .map_err(|e| format!("сеть: {}", e.without_url()))?
         .error_for_status()
-        .map_err(|e| format!("{}", e))?
+        .map_err(|e| e.without_url().to_string())?
         .json()
     {
         Ok(v) => v,
-        Err(e) => return Err(format!("{}", e)),
+        Err(e) => return Err(e.without_url().to_string()),
     };
     let cid = if v.get("id").is_some() {
         client_id.to_string()
@@ -243,49 +211,6 @@ pub fn refresh_track(
         return Err("трек недоступен".into());
     };
     parse_track(&v, &cid).ok_or_else(|| "нет подходящего потока".to_string())
-}
-
-/// Обновление client_id: свежий снимок soundcloud.com из веб-архива.
-pub fn refresh_client_id(http: &reqwest::blocking::Client) -> Result<String, String> {
-    let resp: Value = http
-        .get("https://archive.org/wayback/available?url=soundcloud.com")
-        .header("User-Agent", UA)
-        .timeout(Duration::from_secs(25))
-        .send()
-        .map_err(|e| format!("архив недоступен: {}", e))?
-        .json()
-        .map_err(|e| format!("архив: {}", e))?;
-    let snap = resp
-        .pointer("/archived_snapshots/closest/url")
-        .and_then(|v| v.as_str())
-        .ok_or("в архиве нет снимка soundcloud.com")?;
-    let html = http
-        .get(snap)
-        .header("User-Agent", UA)
-        .timeout(Duration::from_secs(60))
-        .send()
-        .map_err(|e| format!("снимок не открылся: {}", e))?
-        .text()
-        .map_err(|e| format!("снимок: {}", e))?;
-    extract_client_id_from_html(&html).ok_or_else(|| "client_id не найден в снимке".to_string())
-}
-
-/// Ищет apiClient -> id в __sc_hydration страницы.
-pub fn extract_client_id_from_html(html: &str) -> Option<String> {
-    let pos = html.find("\"apiClient\"")?;
-    let window = &html[pos..(pos + 400).min(html.len())];
-    let id_pos = window.find("\"id\"")?;
-    let rest = &window[id_pos + 4..];
-    let rest = rest.trim_start().trim_start_matches(':').trim_start();
-    if !rest.starts_with('"') {
-        return None;
-    }
-    let end = rest[1..].find('"')?;
-    let id = &rest[1..1 + end];
-    if id.len() < 20 || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
-        return None;
-    }
-    Some(id.to_string())
 }
 
 // ---------- скачивание HLS-потока ----------
@@ -312,7 +237,7 @@ pub fn download_track(
         .send()
         .map_err(|e| format!("поток: {}", e.without_url()))?
         .json()
-        .map_err(|e| format!("поток: не JSON: {}", e))?;
+        .map_err(|e| format!("поток: не JSON: {}", e.without_url()))?;
     let mut playlist_url = stream
         .get("url")
         .and_then(|v| v.as_str())

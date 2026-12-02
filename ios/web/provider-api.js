@@ -27,19 +27,14 @@ const base='https://api-v2.soundcloud.com';
 const catalogKey='gnevify.catalog-client';
 const catalogId=value=>typeof value==='string'&&/^[A-Za-z0-9]{32}$/.test(value.trim())?value.trim():'';
 let savedClient='';
+const bundledClient=catalogId(w.GnevifyPublicClient);
 try {
  savedClient=catalogId(w.localStorage.getItem(catalogKey));
- if(!savedClient){const bundled=catalogId(w.GnevifyPublicClient);if(bundled){w.localStorage.setItem(catalogKey,bundled);savedClient=bundled;}}
-}catch{/* bundled catalog remains usable if storage is unavailable */}
-function configureCatalog(value){
- const id=catalogId(value);
- if(!id)throw new Error('Client ID должен содержать 32 латинские буквы или цифры.');
- try{w.localStorage.setItem(catalogKey,id);}catch{throw new Error('Не удалось сохранить настройку каталога на устройстве.');}
- savedClient=id;
-}
+ if(bundledClient&&savedClient!==bundledClient)w.localStorage.setItem(catalogKey,bundledClient);
+}catch{/* The bundled catalog works without persistent storage. */}
 function client(){
- const value=savedClient||w.GnevifyPublicClient;
- if(typeof value!=='string'||!value.trim())throw new Error('Каталог не настроен. Открой «Настройки → Музыкальный каталог».');
+ const value=bundledClient||savedClient||w.GnevifyPublicClient;
+ if(typeof value!=='string'||!value.trim())throw new Error('Каталог недоступен в этой сборке.');
  return value.trim();
 }
 async function api(path,params={},origin=base){const url=new URL(path,origin);url.searchParams.set('client_id',client());for(const [k,v] of Object.entries(params))if(v!==undefined&&v!=='')url.searchParams.set(k,v);return JSON.parse(await get(url.href));}
@@ -105,5 +100,5 @@ async function stream(value){
  if(value.stream){try{return await resolve(value);}catch{/* resolve expired metadata again */}}
  return resolve(await track(value.id));
 }
-w.GnevifyProvider={track,related,search,searchPlaylists,playlist,artistTracks,charts,groups,stream,get,searchRaw,getVKPlaylist,configureCatalog,hasCatalog:()=>!!(savedClient||catalogId(w.GnevifyPublicClient))};
+w.GnevifyProvider={track,related,search,searchPlaylists,playlist,artistTracks,charts,groups,stream,get,searchRaw,getVKPlaylist};
 })(window);

@@ -5,7 +5,6 @@ import WebKit
 @main
 @MainActor
 final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
-    private static let clientKey = "CatalogClientID"
     private static let bridgeName = "gnevifyRequest"
     private static let updateBridge = "gnevifyOpenSparkle"
     private static let updateWorld = WKContentWorld.world(name: "GNEVIFY Updates")
@@ -59,7 +58,6 @@ final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         config.userContentController.add(RequestHandler(self), contentWorld: Self.updateWorld, name: Self.updateBridge)
         config.userContentController.addUserScript(WKUserScript(source: notice, injectionTime: .atDocumentEnd,
                                                                forMainFrameOnly: true, in: Self.updateWorld))
-        installCatalogConfig(on: config.userContentController)
         browser = WKWebView(frame: .zero, configuration: config)
         browser.navigationDelegate = self
         browser.uiDelegate = self
@@ -75,22 +73,6 @@ final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-
-    private func installCatalogConfig(on controller: WKUserContentController) {
-        let bundledScripts = controller.userScripts.prefix(2)
-        controller.removeAllUserScripts()
-        for script in bundledScripts { controller.addUserScript(script) }
-        let id = smoke ? "" : (UserDefaults.standard.string(forKey: Self.clientKey) ?? "")
-        // Only validated ASCII IDs are written to preferences or injected.
-        if Self.validClient(id) {
-            controller.addUserScript(WKUserScript(source: "window.GnevifyPublicClient = '\(id)';",
-                                                  injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        }
-    }
-
-    private static func validClient(_ id: String) -> Bool {
-        id.utf8.count == 32 && id.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) }
-    }
 
     private func loadPlayer() {
         browser.loadFileURL(entry, allowingReadAccessTo: entry.deletingLastPathComponent())
@@ -282,31 +264,6 @@ final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         NSApplication.shared.activate(ignoringOtherApps: true)
     }
 
-    @objc private func configureCatalog() {
-        guard window.attachedSheet == nil else { return }
-        showWindow()
-        let dialog = NSAlert()
-        dialog.messageText = "Каталог"
-        dialog.informativeText = "Введи разрешённый публичный Client ID каталога. Оставь поле пустым, чтобы отключить каталог. Плеер будет перезагружен."
-        dialog.addButton(withTitle: "Сохранить")
-        dialog.addButton(withTitle: "Отмена")
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
-        field.stringValue = UserDefaults.standard.string(forKey: Self.clientKey) ?? ""
-        dialog.accessoryView = field
-        dialog.window.initialFirstResponder = field
-        dialog.beginSheetModal(for: window) { [weak self] response in
-            guard let self, response == .alertFirstButtonReturn else { return }
-            let id = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard id.isEmpty || Self.validClient(id) else {
-                self.alert("Client ID должен содержать 32 латинские буквы или цифры.")
-                return
-            }
-            UserDefaults.standard.set(id, forKey: Self.clientKey)
-            self.installCatalogConfig(on: self.browser.configuration.userContentController)
-            self.loadPlayer()
-        }
-    }
-
     private func presentUpdate(_ notice: Updates.Notice) {
         guard updatePageReady, isPlayer(browser.url) else { pendingUpdate = notice; return }
         pendingUpdate = nil
@@ -362,7 +319,6 @@ final class GnevifyApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         let application = menu("GNEVIFY")
         item(application, "О GNEVIFY", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), target: app)
         item(application, "Проверить обновления…", #selector(checkForUpdates), target: self)
-        item(application, "Настроить каталог…", #selector(configureCatalog), ",", target: self)
         application.addItem(.separator())
         item(application, "Скрыть GNEVIFY", #selector(NSApplication.hide(_:)), "h", target: app)
         item(application, "Завершить GNEVIFY", #selector(NSApplication.terminate(_:)), "q", target: app)
