@@ -1,28 +1,28 @@
 {
   "windows": {
-    "version": "2.2.3",
-    "tag": "updates-v4",
-    "notes": "Контрольный выпуск для проверки канала обновлений GNEVIFY на Windows.",
-    "sha256": "b70bd1776f0bc0de56513c2f0d6a70ab543fbdf5bd5b4109fb9718f0ce740205"
+    "version": "2.2.4",
+    "tag": "updates-v6",
+    "notes": "Музыкальный каталог настроен сразу после установки. Ручной ввод Client ID больше не нужен на Android, iPhone, Windows и macOS.",
+    "sha256": "2899e28dd404d52b976b5e63410df69d51be7d948c93317f826bb5cbb13e70c9"
   },
   "android": {
-    "version": "1.4.5",
-    "tag": "updates-v5",
-    "notes": "Настройка музыкального каталога сохраняется на Android и iPhone между обновлениями. Введите Client ID один раз в Настройках, затем поиск и воспроизведение работают после обновления.",
-    "sha256": "24b2f9a19a15803fae3ea615a9fcaa6078fe2a71a475f5a45f4fd4b78348372a"
+    "version": "1.4.6",
+    "tag": "updates-v6",
+    "notes": "Музыкальный каталог настроен сразу после установки. Ручной ввод Client ID больше не нужен на Android, iPhone, Windows и macOS.",
+    "sha256": "6aadfc386708c05b9adaf76d443065da5eced305b1dd494520dd972020c9fb48"
   },
   "ios": {
-    "version": "1.4.5",
-    "tag": "updates-v5",
-    "notes": "Настройка музыкального каталога сохраняется на Android и iPhone между обновлениями. Введите Client ID один раз в Настройках, затем поиск и воспроизведение работают после обновления.",
-    "sha256": "d5073182b6f58ec7a2804970a2db35818db310f299e8951027924744507b4f84",
-    "buildVersion": "10",
+    "version": "1.4.6",
+    "tag": "updates-v6",
+    "notes": "Музыкальный каталог настроен сразу после установки. Ручной ввод Client ID больше не нужен на Android, iPhone, Windows и macOS.",
+    "sha256": "7c740d5af6a405eb6241825ccc980eb79e4bb2e9afea0ac0a4a7c509c01a9edd",
+    "buildVersion": "11",
     "minOSVersion": "16.0"
   },
   "macos": {
-    "version": "1.1.1",
-    "tag": "updates-v2",
-    "notes": "Добавлен импорт публичных плейлистов ВКонтакте по ссылке. Приложение сохраняет найденные в каталоге треки в исходном порядке и показывает, сколько записей пропущено.",
-    "sha256": "59b612333945e998e2b0913b41a7489ff9632927439716d4f4351fa8f3a5af51"
+    "version": "1.1.2",
+    "tag": "updates-v6",
+    "notes": "Музыкальный каталог настроен сразу после установки. Ручной ввод Client ID больше не нужен на Android, iPhone, Windows и macOS.",
+    "sha256": "e4c3263db359691f45e390ecd65d58551acd02bc52db216e6ee1ff1d20cc7e37"
   }
 }

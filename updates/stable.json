@@ -1,23 +1,23 @@
 {
   "schema": 1,
   "windows": {
-    "version": "2.2.3",
-    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v4/gnevify-windows.exe",
-    "notes": "Контрольный выпуск для проверки канала обновлений GNEVIFY на Windows."
+    "version": "2.2.4",
+    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v6/gnevify-windows.exe",
+    "notes": "Музыкальный каталог настроен сразу после установки. Ручной ввод Client ID больше не нужен на Android, iPhone, Windows и macOS."
   },
   "android": {
-    "version": "1.4.5",
-    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v5/GNEVIFY-android.apk",
-    "notes": "Настройка музыкального каталога сохраняется на Android и iPhone между обновлениями. Введите Client ID один раз в Настройках, затем поиск и воспроизведение работают после обновления."
+    "version": "1.4.6",
+    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v6/GNEVIFY-android.apk",
+    "notes": "Музыкальный каталог настроен сразу после установки. Ручной ввод Client ID больше не нужен на Android, iPhone, Windows и macOS."
   },
   "ios": {
-    "version": "1.4.5",
-    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v5/GNEVIFY-AltStore.ipa",
-    "notes": "Настройка музыкального каталога сохраняется на Android и iPhone между обновлениями. Введите Client ID один раз в Настройках, затем поиск и воспроизведение работают после обновления."
+    "version": "1.4.6",
+    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v6/GNEVIFY-AltStore.ipa",
+    "notes": "Музыкальный каталог настроен сразу после установки. Ручной ввод Client ID больше не нужен на Android, iPhone, Windows и macOS."
   },
   "macos": {
-    "version": "1.1.1",
-    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v2/GNEVIFY-macOS.dmg",
-    "notes": "Добавлен импорт публичных плейлистов ВКонтакте по ссылке. Приложение сохраняет найденные в каталоге треки в исходном порядке и показывает, сколько записей пропущено."
+    "version": "1.1.2",
+    "url": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v6/GNEVIFY-macOS.dmg",
+    "notes": "Музыкальный каталог настроен сразу после установки. Ручной ввод Client ID больше не нужен на Android, iPhone, Windows и macOS."
   }
 }

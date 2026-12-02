@@ -12,13 +12,13 @@
       "iconURL": "https://raw.githubusercontent.com/sinkies-gnev/gnevify/main/ios/web/logo.png",
       "versions": [
         {
-          "version": "1.4.5",
-          "buildVersion": "10",
+          "version": "1.4.6",
+          "buildVersion": "11",
           "date": "2026-12-02",
-          "localizedDescription": "Настройка музыкального каталога сохраняется на Android и iPhone между обновлениями. Введите Client ID один раз в Настройках, затем поиск и воспроизведение работают после обновления.",
-          "downloadURL": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v5/GNEVIFY-AltStore.ipa",
-          "size": 849944,
-          "sha256": "d5073182b6f58ec7a2804970a2db35818db310f299e8951027924744507b4f84",
+          "localizedDescription": "Музыкальный каталог настроен сразу после установки. Ручной ввод Client ID больше не нужен на Android, iPhone, Windows и macOS.",
+          "downloadURL": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v6/GNEVIFY-AltStore.ipa",
+          "size": 849449,
+          "sha256": "7c740d5af6a405eb6241825ccc980eb79e4bb2e9afea0ac0a4a7c509c01a9edd",
           "minOSVersion": "16.0"
         }
       ],
