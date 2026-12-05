@@ -12,13 +12,13 @@
       "iconURL": "https://raw.githubusercontent.com/sinkies-gnev/gnevify/main/ios/web/logo.png",
       "versions": [
         {
-          "version": "1.4.6",
-          "buildVersion": "11",
-          "date": "2026-12-02",
-          "localizedDescription": "Музыкальный каталог настроен сразу после установки. Ручной ввод Client ID больше не нужен на Android, iPhone, Windows и macOS.",
-          "downloadURL": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v6/GNEVIFY-AltStore.ipa",
-          "size": 849449,
-          "sha256": "7c740d5af6a405eb6241825ccc980eb79e4bb2e9afea0ac0a4a7c509c01a9edd",
+          "version": "1.4.7",
+          "buildVersion": "12",
+          "date": "2026-12-05",
+          "localizedDescription": "«Моя волна» заранее пополняет очередь, не перезапуская текущий трек. Подбор учитывает личные прослушивания, лайки и сохранённую музыку, отсекает явно чужие жанры и реже повторяет песни и исполнителей. Отдельный сервер не нужен.",
+          "downloadURL": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v7/GNEVIFY-AltStore.ipa",
+          "size": 850142,
+          "sha256": "5852abe938a1c3f952626f88743fe31932b47b6e1bd6e3a35700de382c057115",
           "minOSVersion": "16.0"
         }
       ],
