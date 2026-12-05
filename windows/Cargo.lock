@@ -1612,7 +1612,7 @@ dependencies = [
 
 [[package]]
 name = "gnevify"
-version = "2.2.4"
+version = "2.2.5"
 dependencies = [
  "arboard",
  "dirs",

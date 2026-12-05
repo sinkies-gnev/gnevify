@@ -246,3 +246,18 @@ test('personal wave rotates its intentional seeds on refresh without using autop
  assert.deepEqual(calls[2],[7,2,3,4,5]);
  assert.ok(calls.every(seeds=>seeds.every(id=>id>=2&&id<=7)));
 });
+
+
+test('wave continues through multiple new batches before the original queue drains',async()=>{
+ const seeds=[{id:80,title:'Anchor',artist:'Listener pick',genre:'Hip Hop'}];
+ const make=(first,count)=>Array.from({length:count},(_,i)=>({id:first+i,title:`Wave ${first+i}`,artist:`Act ${first+i}`,genre:'Hip Hop',duration:30}));
+ let calls=0;
+ const p=player({history:seeds,discovery:async selected=>[{seed:selected[0],tracks:make(100+(calls++)*20,17)}]});
+ p.el('wave-start').emit('click');await flush();
+ const a=p.el('audio');await p.end(a);await p.end(a);
+ assert.ok(calls>=2,'refill should start while more than ten tracks remain');
+ for(let i=0;i<32;i++)await p.end(a);
+ assert.equal(p.requests.length,35);
+ assert.equal(new Set(p.requests).size,35);
+ assert.ok(calls>=3);
+});

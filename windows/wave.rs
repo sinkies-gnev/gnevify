@@ -2,11 +2,56 @@ use crate::sc::ScClient;
 use crate::track::Track;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+pub const QUEUE_LOOKBACK: usize = 80;
 const HISTORY_LIMIT: usize = 300;
 const MAX_SEEDS: usize = 4;
 const TARGET: usize = 30;
+const PREFETCH_AT: usize = 12;
+const RETRY_DELAYS: [u64; 3] = [3, 8, 20];
+
+#[derive(Default)]
+pub struct Refill {
+    failures: usize,
+    retry_at: Option<Instant>,
+}
+
+impl Refill {
+    pub fn should_request(&self, now: Instant, remaining: usize) -> bool {
+        remaining <= PREFETCH_AT && !self.exhausted() && self.retry_at.is_none_or(|due| now >= due)
+    }
+
+    pub fn exhausted(&self) -> bool {
+        self.failures > RETRY_DELAYS.len()
+    }
+
+    pub fn failed(&mut self, now: Instant) {
+        self.retry_at = RETRY_DELAYS
+            .get(self.failures)
+            .map(|delay| now + Duration::from_secs(*delay));
+        self.failures += 1;
+    }
+}
+
+pub fn order_batch(queue: &[Track], mut batch: Vec<Track>) -> Vec<Track> {
+    use crate::recommendations::{same_artist, signature};
+    let mut ids = queue.iter().map(|t| t.id).collect::<HashSet<_>>();
+    let mut names = queue.iter().map(signature).collect::<HashSet<_>>();
+    batch.retain(|track| ids.insert(track.id) && names.insert(signature(track)));
+    let mut ordered = Vec::new();
+    while !batch.is_empty() {
+        let previous = ordered.last().or_else(|| queue.last());
+        let next = batch
+            .iter()
+            .position(|track| previous.is_none_or(|last| !same_artist(last, track)));
+        let Some(next) = next else {
+            break;
+        };
+        ordered.push(batch.remove(next));
+    }
+    ordered
+}
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
@@ -24,6 +69,15 @@ struct ListenedTrack {
     owner_id: i64,
     #[serde(default)]
     from_radio: bool,
+    #[serde(default)]
+    last_intentional: Option<u64>,
+}
+
+impl ListenedTrack {
+    fn intentional_time(&self) -> Option<u64> {
+        self.last_intentional
+            .or_else(|| (!self.from_radio && self.weight >= 1.0).then_some(self.last_played))
+    }
 }
 
 #[derive(Clone)]
@@ -127,6 +181,7 @@ impl History {
 
     pub fn record(&mut self, track: &Track, is_wave: bool) {
         let weight = if is_wave { 0.0 } else { 1.0 };
+        let timestamp = now();
         if let Some(i) = self.tracks.iter().position(|entry| entry.id == track.id) {
             let prior = self.tracks.remove(i);
             self.tracks.insert(
@@ -135,9 +190,14 @@ impl History {
                     id: track.id,
                     artist: track.artist.clone(),
                     weight: (prior.weight + weight).min(10.0),
-                    last_played: now(),
+                    last_played: timestamp,
                     owner_id: track.owner_id.max(prior.owner_id),
                     from_radio: is_wave && prior.from_radio,
+                    last_intentional: if is_wave {
+                        prior.intentional_time()
+                    } else {
+                        Some(timestamp)
+                    },
                 },
             );
         } else {
@@ -147,9 +207,10 @@ impl History {
                     id: track.id,
                     artist: track.artist.clone(),
                     weight,
-                    last_played: now(),
+                    last_played: timestamp,
                     owner_id: track.owner_id,
                     from_radio: is_wave,
+                    last_intentional: (!is_wave).then_some(timestamp),
                 },
             );
         }
@@ -168,13 +229,33 @@ impl History {
     }
 
     pub fn seeds(&self, liked: &[Track], library: &[Track]) -> Vec<Seed> {
+        self.ranked_seeds(liked, library, false)
+    }
+
+    pub fn wave_seeds(&self, liked: &[Track], library: &[Track], batch: usize) -> Vec<Seed> {
+        let mut seeds = self.ranked_seeds(liked, library, true);
+        let anchor_count = seeds.len().min(6);
+        let tail = &mut seeds[anchor_count..];
+        if !tail.is_empty() {
+            tail.rotate_left(batch.wrapping_mul(4) % tail.len());
+        }
+        seeds.truncate(10);
+        seeds
+    }
+
+    fn ranked_seeds(&self, liked: &[Track], library: &[Track], wave: bool) -> Vec<Seed> {
         let cutoff = now();
         let mut candidates: HashMap<i64, Seed> = self
             .tracks
             .iter()
             .filter(|t| t.id > 0 && !t.from_radio && t.weight >= 1.0)
             .map(|t| {
-                let days = cutoff.saturating_sub(t.last_played) as f32 / 86_400.0;
+                let last = if wave {
+                    t.intentional_time().unwrap_or(t.last_played)
+                } else {
+                    t.last_played
+                };
+                let days = cutoff.saturating_sub(last) as f32 / 86_400.0;
                 let score = 4.0 * t.weight.sqrt() / (1.0 + days / 21.0);
                 (
                     t.id,
@@ -200,11 +281,16 @@ impl History {
             seed.score += 5.0 / (1.0 + i as f32 * 0.05);
         }
         if candidates.len() < MAX_SEEDS {
+            let saved_limit = if wave && !candidates.is_empty() {
+                MAX_SEEDS
+            } else {
+                120
+            };
             let mut known = HashSet::new();
             for (i, track) in library
                 .iter()
                 .filter(|t| t.id > 0 && known.insert(t.id))
-                .take(120)
+                .take(if wave { 500 } else { 120 })
                 .enumerate()
             {
                 candidates.entry(track.id).or_insert_with(|| Seed {
@@ -213,10 +299,16 @@ impl History {
                     score: 0.8 / (1.0 + i as f32 * 0.015),
                     owner_id: track.owner_id,
                 });
+                if wave && candidates.len() >= saved_limit {
+                    break;
+                }
             }
         }
         let mut candidates: Vec<_> = candidates.into_values().collect();
         candidates.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.id.cmp(&b.id)));
+        if wave {
+            return candidates;
+        }
         let mut artists = HashSet::new();
         let mut seeds = Vec::new();
         for seed in &candidates {
@@ -262,18 +354,18 @@ pub fn build(
     seeds: Vec<Seed>,
     recent: &HashSet<i64>,
     familiar: &HashSet<String>,
+    batch: usize,
 ) -> Result<(Vec<Track>, bool), String> {
     let personal = !seeds.is_empty();
     let mut seen = recent.clone();
     let recommendations = if personal {
-        crate::recommendations::suggestions(client, &seeds, recent, familiar)
-            .into_iter()
-            .take(TARGET)
-            .collect()
+        crate::recommendations::wave_suggestions(client, &seeds, recent, familiar, batch, TARGET)
     } else {
         Vec::new()
     };
-    finish_wave(recommendations, personal, &mut seen, || client.charts(55))
+    finish_wave(recommendations, personal, &mut seen, || {
+        client.charts(55, (batch % 8) * 55)
+    })
 }
 
 fn finish_wave(
@@ -283,26 +375,22 @@ fn finish_wave(
     charts: impl FnOnce() -> Result<Vec<Track>, String>,
 ) -> Result<(Vec<Track>, bool), String> {
     if !personal {
-        let trending = charts()?;
-        recommendations.extend(
-            trending
-                .iter()
+        recommendations = order_batch(
+            &[],
+            charts()?
+                .into_iter()
                 .filter(|t| seen.insert(t.id))
-                .take(TARGET)
-                .cloned(),
+                .collect(),
         );
-        if recommendations.is_empty() {
-            let mut unique = HashSet::new();
-            recommendations.extend(
-                trending
-                    .into_iter()
-                    .filter(|t| unique.insert(t.id))
-                    .take(TARGET),
-            );
-        }
+        recommendations.truncate(TARGET);
     }
     if recommendations.is_empty() {
-        return Err("Не нашли новых похожих треков. Послушай ещё пару треков или добавь их в любимые — общие чарты не подмешиваем.".into());
+        return Err(if personal {
+            "Не нашли новых похожих треков. Послушай ещё пару треков или добавь их в любимые."
+        } else {
+            "Не нашли новых треков в чартах."
+        }
+        .into());
     }
     Ok((recommendations, personal))
 }
@@ -324,6 +412,75 @@ mod tests {
         }
     }
     #[test]
+    fn wave_prefetch_and_retries_are_bounded() {
+        let mut refill = Refill::default();
+        let mut now = Instant::now();
+        assert!(!refill.should_request(now, 13));
+        assert!(refill.should_request(now, 12));
+        for delay in [3, 8, 20] {
+            refill.failed(now);
+            assert!(!refill.should_request(now + Duration::from_secs(delay - 1), 0));
+            now += Duration::from_secs(delay);
+            assert!(refill.should_request(now, 0));
+        }
+        refill.failed(now);
+        assert!(!refill.should_request(now + Duration::from_secs(3600), 0));
+    }
+
+    #[test]
+    fn wave_batches_dedupe_by_id_and_credit_across_the_boundary() {
+        let mut queued = track(1);
+        queued.artist = "A".into();
+        queued.owner_id = 40;
+        let mut alternate = track(7);
+        alternate.artist = "a!".into();
+        alternate.title = queued.title.to_lowercase();
+        let mut same_uploader = track(2);
+        same_uploader.owner_id = 40;
+        let batch = order_batch(
+            &[queued.clone()],
+            vec![queued, alternate, same_uploader, track(3)],
+        );
+        assert_eq!(batch.iter().map(|t| t.id).collect::<Vec<_>>(), [3, 2]);
+    }
+
+    #[test]
+    fn cold_refill_does_not_replay_an_exhausted_chart_page() {
+        assert!(
+            finish_wave(vec![], false, &mut HashSet::from([3]), || Ok(vec![track(
+                3
+            )]))
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn rotating_wave_seeds_keep_likes_and_surface_more_intentional_tracks() {
+        let history = History {
+            tracks: (2..=20)
+                .map(|id| ListenedTrack {
+                    id,
+                    artist: format!("Artist {id}"),
+                    weight: 1.0,
+                    last_played: now(),
+                    owner_id: id,
+                    from_radio: id == 20,
+                    last_intentional: None,
+                })
+                .collect(),
+        };
+        let first = history.wave_seeds(&[track(1)], &[], 0);
+        let next = history.wave_seeds(&[track(1)], &[], 1);
+        assert_eq!(first[0].id(), 1);
+        assert_eq!(next[0].id(), 1);
+        assert!(!next.iter().any(|seed| seed.id() == 20));
+        assert!(
+            next.iter()
+                .any(|seed| !first.iter().any(|prior| prior.id() == seed.id()))
+        );
+    }
+
+    #[test]
     fn library_bootstraps_before_unrelated_auto_play() {
         let history = History {
             tracks: vec![ListenedTrack {
@@ -333,6 +490,7 @@ mod tests {
                 last_played: now(),
                 owner_id: 0,
                 from_radio: true,
+                last_intentional: None,
             }],
         };
         let library = [track(2), track(3), track(2)];
@@ -349,6 +507,7 @@ mod tests {
                 last_played: now(),
                 owner_id: 1,
                 from_radio: false,
+                last_intentional: None,
             }],
         };
         assert_eq!(history.seeds(&[track(2)], &[track(3)])[0].id, 2);

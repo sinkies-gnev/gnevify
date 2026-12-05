@@ -27,7 +27,7 @@ function family(value){
  if(/^(?:hip hop(?: and rap)?|rap|trap(?: rap)?|drill|cloud rap|underground rap|boom bap|хип хоп)$/.test(g))return 'hip hop';
  if(/^(?:r b(?: soul)?|rnb|soul|neo soul)$/.test(g))return 'soul';
  if(/^(?:rock|alt rock|alternative rock|indie rock)$/.test(g))return 'rock';
- if(/^(?:electronic|music|other|unknown|all music|alternative)$/.test(g))return '';
+ if(/^(?:music|other|unknown|all music|alternative|none|not set)$/.test(g))return '';
  return g;
 }
 const artistKey=value=>key(String(value||'').replace(/\s+#\d{4}\s*$/u,''));
@@ -37,7 +37,27 @@ function performerKeys(track){
  return [...new Set([...(credit.length?credit:[artistKey(track.artist)]),artistKey(prefix)].filter(k=>k&&k!=='—'))];
 }
 const performer=t=>performerKeys(t)[0]||`owner ${t.owner||t.id}`;
-const recording=t=>performer(t)+'\n'+key(t.title);
+function recording(t){
+ const title=String(t.title||'');
+ const prefixed=title.match(/^(.{2,70}?)\s+[-–—]\s+(.+)$/u);
+ const artist=prefixed&&!t.credit?artistKey(prefixed[1]):performer(t);
+ return artist+'\n'+key(prefixed&&performerKeys(t).includes(artistKey(prefixed[1]))?prefixed[2]:title);
+}
+function samePerformer(a,b){
+ return !!a&&!!b&&((a.owner>0&&a.owner===b.owner)||performerKeys(a).some(k=>performerKeys(b).includes(k)));
+}
+const scenePatterns=[
+ ['dark trap',/\bdark trap\b/], ['phonk',/\b(?:memphis rap|phonk)\b/],
+ ['cloud rap',/\bcloud rap\b/], ['plugg',/\b(?:plugg|pluggnb)\b/],
+ ['hyperpop',/\bhyperpop\b/], ['house',/\b(?:house|edm|techno|trance|indie dance)\b/],
+ ['latin',/\b(?:latin|reggaeton|regional mexicano|corridos?)\b/],
+];
+function soundStyle(t){
+ const g=family(t.genre), tags=tagset(t.tags);
+ const desc=[genre(t.genre),...tags].join(' / ');
+ const styles=scenePatterns.filter(([,rule])=>rule.test(desc)).map(([style])=>style);
+ return {g,tags,styles,bass:bassStyles(t)};
+}
 function tasteSeeds(history,likes,saved,limit=12){
  const out=[],artists=new Set(),titles=new Set();
  for(const track of [...history.filter(t=>!t.auto).slice(0,24),...likes.slice(0,24),...saved]){
@@ -49,7 +69,7 @@ function tasteSeeds(history,likes,saved,limit=12){
  }
  return out;
 }
-function rank(groups,exclude=new Set(),limit=32,{anchors=groups.map(g=>g.seed),recent=[]}={}){
+function rank(groups,exclude=new Set(),limit=32,{anchors=groups.map(g=>g.seed),recent=[],boundary=null}={}){
  const trusted=new Set(anchors.map(t=>t.id));
  const familiar=new Set([...anchors,...recent].flatMap(performerKeys));
  const familiarKey=t=>performerKeys(t).find(artist=>familiar.has(artist));
@@ -60,19 +80,25 @@ function rank(groups,exclude=new Set(),limit=32,{anchors=groups.map(g=>g.seed),r
   if(!trusted.has(seed.id))continue;
   for(const id of new Set(tracks.map(t=>t.id)))votes.set(id,(votes.get(id)||0)+1);
  }
- const best=new Map();
+ const best=new Map(), metadata=new Map();
+ const style=t=>{if(!metadata.has(t))metadata.set(t,soundStyle(t));return metadata.get(t);};
+ const known=Array.from(anchors,style).filter(s=>s.g||s.styles.length);
  for(const {seed,tracks} of groups){
   if(!trusted.has(seed.id))continue;
-  const sg=family(seed.genre), tags=tagset(seed.tags), bassTaste=new Set(bassStyles(seed));
+  const a=style(seed);
   for(const [i,t] of tracks.entries()){
-   if(!t?.id||seen.has(t.id)||signatures.has(recording(t))||bassStyles(t).some(style=>!bassTaste.has(style)))continue;
-   const tg=family(t.genre), same=!!sg&&sg===tg, conflict=!!sg&&!!tg&&!same;
-   const related=votes.get(t.id)||1;
-   const overlap=[...tagset(t.tags)].filter(tag=>tags.has(tag)).length;
-   // Missing metadata can use a strong graph edge; known conflicting genres
-   // require corroboration as well as matching tags, not just a high list position.
-   if(conflict?(related<2||overlap<2):(!same&&(i>12&&related<2&&overlap<1)))continue;
-   const score=26-Math.min(i,42)*.52+(same?24:conflict?-20:0)+Math.min(overlap,3)*6+(Math.min(related,4)-1)*8;
+   if(!t?.id||seen.has(t.id)||signatures.has(recording(t)))continue;
+   const b=style(t), related=votes.get(t.id)||1;
+   if(b.bass.some(value=>!a.bass.includes(value)))continue;
+   if(!a.g&&!a.styles.length&&b.g&&known.length&&!known.some(s=>s.g===b.g||s.styles.some(value=>b.styles.includes(value))))continue;
+   const match=a.styles.some(value=>b.styles.includes(value))||a.bass.some(value=>b.bass.includes(value));
+   if(b.styles.length&&!match&&(!a.g||a.g!==b.g||a.styles.length))continue;
+   if(a.g&&b.g&&a.g!==b.g&&!match)continue;
+   const same=!!a.g&&a.g===b.g;
+   const overlap=[...b.tags].filter(tag=>a.tags.has(tag)).length;
+   if(a.styles.length&&!match&&overlap<2&&related<2)continue;
+   if(!same&&!match&&overlap===0&&i>8&&related<2)continue;
+   const score=26-Math.min(i,42)*.52+(same?24:0)+(match?26:0)+Math.min(overlap,3)*6+(Math.min(related,4)-1)*8;
    if(score<12)continue;
    const signature=recording(t), old=best.get(signature);
    if(!old||score>old.score)best.set(signature,{t,score});
@@ -84,7 +110,7 @@ function rank(groups,exclude=new Set(),limit=32,{anchors=groups.map(g=>g.seed),r
   for(const {t} of sorted){
    if(out.length>=limit)return out;
    const known=familiarKey(t), artist=known||performer(t), count=counts.get(artist)||0;
-   if(ids.has(t.id)||(pass==='new'&&(known||count))||(pass==='familiar'&&(!known||count))||(pass==='more'&&(known||count>=2)))continue;
+   if(ids.has(t.id)||(boundary!==null&&samePerformer(out[out.length-1]||boundary,t))||(pass==='new'&&(known||count))||(pass==='familiar'&&(!known||count))||(pass==='more'&&(known||count>=2)))continue;
    ids.add(t.id);counts.set(artist,count+1);out.push(t);
   }
  }
@@ -99,8 +125,19 @@ function advance(q){if(q.at+1<q.items.length){q.waiting=false;return q.items[++q
 function fill(q,candidates,lookback=72){
  if ((!q.radio&&q.mode!==2)||!q.items[q.at])return 0;
  let removed=0;const cut=Math.max(0,q.at-lookback);
- q.items=q.items.filter((t,i)=>{if(i<cut&&q.recs.delete(t.id)){removed++;return false;}return true;});q.at-=removed;
- const seen=new Set(q.items.map(t=>t.id));const tail=q.items.splice(q.at+1);const slots=Math.max(Math.ceil(tail.length/3),8-tail.length);const built=[];
+ q.items=q.items.filter((t,i)=>{if(i<cut&&(q.recs.delete(t.id)||q.radio)){removed++;return false;}return true;});q.at-=removed;
+ const seen=new Set(q.items.map(t=>t.id));
+ if(q.radio){
+  const signatures=new Set(q.items.map(recording)),pool=candidates.slice();
+  let added=0;
+  while(q.items.length-q.at-1<20){
+   const i=pool.findIndex(t=>!seen.has(t.id)&&!signatures.has(recording(t))&&!samePerformer(q.items[q.items.length-1],t));
+   if(i<0)break;
+   const [t]=pool.splice(i,1);seen.add(t.id);signatures.add(recording(t));q.recs.add(t.id);q.items.push(t);added++;
+  }
+  return added;
+ }
+ const tail=q.items.splice(q.at+1);const slots=Math.max(Math.ceil(tail.length/3),8-tail.length);const built=[];
  for(const t of candidates){if(built.length>=slots)break;if(seen.has(t.id))continue;seen.add(t.id);q.recs.add(t.id);built.push(t);}
  let n=0;tail.forEach((t,i)=>{q.items.push(t);if(!q.radio&&(i%3===1||i+1===tail.length)&&built[n])q.items.push(built[n++]);});
  q.items.push(...built.slice(n));return built.length;

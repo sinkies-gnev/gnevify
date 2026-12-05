@@ -116,7 +116,7 @@ impl Profile {
     }
 }
 
-fn same_artist(a: &Track, b: &Track) -> bool {
+pub(crate) fn same_artist(a: &Track, b: &Track) -> bool {
     (a.owner_id > 0 && a.owner_id == b.owner_id) || key(&a.artist) == key(&b.artist)
 }
 
@@ -159,18 +159,28 @@ struct Group {
     peers: Vec<Profile>,
 }
 fn collect(client: &ScClient, seeds: &[Seed]) -> Vec<Group> {
+    collect_groups(client, &seeds[..seeds.len().min(5)], false)
+}
+
+fn collect_groups(client: &ScClient, seeds: &[Seed], keep_metadata_only: bool) -> Vec<Group> {
     std::thread::scope(|scope| {
         let tasks: Vec<_> = seeds
             .iter()
-            .take(5)
             .map(|seed| {
                 scope.spawn(move || {
                     let (raw, rows) = std::thread::scope(|nested| {
                         let info =
                             nested.spawn(|| client.discovery_metadata(seed.id(), false).ok());
-                        let rows = client.discovery_metadata(seed.id(), true).ok()?;
-                        Some((info.join().ok().flatten(), rows))
-                    })?;
+                        let rows = client.discovery_metadata(seed.id(), true).ok();
+                        (info.join().ok().flatten(), rows)
+                    });
+                    let rows = rows
+                        .as_ref()
+                        .and_then(|v| v.get("collection"))
+                        .and_then(Value::as_array);
+                    if rows.is_none() && (!keep_metadata_only || raw.is_none()) {
+                        return None;
+                    }
                     let seed_track = raw
                         .as_ref()
                         .and_then(|v| crate::sc::parse_track(v, &client.client_id))
@@ -178,9 +188,8 @@ fn collect(client: &ScClient, seeds: &[Seed]) -> Vec<Group> {
                     let seed = Profile::from_raw(seed_track, raw.as_ref().unwrap_or(&Value::Null));
                     let mut seen = HashSet::new();
                     let peers: Vec<_> = rows
-                        .get("collection")?
-                        .as_array()?
-                        .iter()
+                        .into_iter()
+                        .flatten()
                         .filter_map(|row| {
                             let t = crate::sc::parse_track(row, &client.client_id)?;
                             (t.id > 0 && t.id != seed.track.id && seen.insert(t.id))
@@ -233,7 +242,7 @@ fn rank(groups: &[Group]) -> Vec<Vec<Track>> {
         .collect()
 }
 
-fn signature(t: &Track) -> (String, String) {
+pub(crate) fn signature(t: &Track) -> (String, String) {
     (key(&t.artist), key(&t.title))
 }
 fn assemble(
@@ -316,6 +325,255 @@ pub fn suggestions(
     familiar: &HashSet<String>,
 ) -> Vec<Track> {
     assemble(&collect(client, seeds), seeds, excluded, familiar, LIMIT)
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct WaveStyle {
+    name: String,
+    family: String,
+}
+
+impl WaveStyle {
+    fn parse(label: &str) -> Option<Self> {
+        let label = genre(label);
+        let (name, family) = match label.as_str() {
+            "" | "other" | "music" | "all music" | "unknown" | "none" | "not set" => return None,
+            "phonk" | "drift phonk" | "brazilian phonk" | "фонк" => ("phonk", "hip hop"),
+            "trap" | "underground rap" | "web3rap" | "plugg" | "pluggnb" => (&*label, "hip hop"),
+            "k pop" | "kpop" | "кей поп" => ("k pop", "pop"),
+            "mexi pop" | "mexipop" | "mexican pop" => ("mexipop", "pop"),
+            "j pop" | "jpop" => ("j pop", "pop"),
+            "hyperpop" | "dance pop" | "indie pop" | "synthpop" => (&*label, "pop"),
+            "classical" | "classical music" | "классика" | "классическая музыка" => {
+                ("classical", "classical")
+            }
+            "dubstep" | "дабстеп" => ("dubstep", "electronic"),
+            "riddim" | "риддим" => ("riddim", "electronic"),
+            "hard bass" | "hardbass" | "хардбасс" | "хард басс" => {
+                ("hardbass", "electronic")
+            }
+            "edm" | "dance edm" | "dance and edm" | "electronic" => ("electronic", "electronic"),
+            "drum and bass" | "house" | "techno" | "trance" | "ambient" | "hardstyle"
+            | "garage" => (&*label, "electronic"),
+            "alternative rock" | "indie rock" | "punk rock" | "hard rock" | "metal"
+            | "metalcore" => (&*label, "rock"),
+            "r b" | "rnb" | "r b soul" => ("rnb", "rnb"),
+            _ => (&*label, &*label),
+        };
+        Some(Self {
+            name: name.into(),
+            family: family.into(),
+        })
+    }
+
+    fn is_broad(&self) -> bool {
+        self.name == self.family
+            && matches!(
+                self.name.as_str(),
+                "hip hop" | "pop" | "electronic" | "rock" | "rnb"
+            )
+    }
+
+    fn from_profile(profile: &Profile) -> Option<Self> {
+        let primary = Self::parse(&profile.genre);
+        if primary.as_ref().is_some_and(|style| !style.is_broad()) {
+            return primary;
+        }
+        let mut styles: Vec<_> = profile
+            .tags
+            .iter()
+            .filter_map(|tag| Self::parse(tag))
+            .filter(|style| {
+                style.name != style.family
+                    || matches!(
+                        style.name.as_str(),
+                        "classical" | "jazz" | "reggae" | "folk" | "country" | "blues"
+                    )
+            })
+            .filter(|style| {
+                primary.as_ref().is_none_or(|base| {
+                    base.family == style.family
+                        || (base.family == "electronic" && style.name == "phonk")
+                })
+            })
+            .collect();
+        styles.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+        styles.dedup();
+        if styles.len() == 1 {
+            styles.pop()
+        } else {
+            primary
+        }
+    }
+
+    fn admits(&self, candidate: &Self) -> bool {
+        self.name == candidate.name || (self.is_broad() && self.family == candidate.family)
+    }
+}
+
+fn wave_candidates(
+    groups: &[Group],
+    fresh: &[Profile],
+    seeds: &[Seed],
+    excluded: &HashSet<i64>,
+    familiar: &HashSet<String>,
+    limit: usize,
+) -> Vec<Track> {
+    let styles: Vec<_> = groups
+        .iter()
+        .map(|group| WaveStyle::from_profile(&group.seed))
+        .collect();
+    let has_style = styles.iter().any(Option::is_some);
+    let mut seen = excluded.clone();
+    seen.extend(seeds.iter().map(Seed::id));
+    let mut names = HashSet::new();
+    let mut tracks: Vec<Track> = Vec::new();
+    let mut related = Vec::new();
+    let mut additional = Vec::new();
+    let mut used_styles = HashMap::new();
+    for (group, style) in groups.iter().zip(&styles) {
+        let affinity = seeds
+            .iter()
+            .find(|seed| seed.id() == group.seed.track.id)
+            .map_or(0, |seed| (seed.affinity().min(12.0) * 2.0).round() as i32);
+        let score = |candidate: &Profile, position: usize, discovery: bool| {
+            let candidate_style = WaveStyle::from_profile(candidate);
+            let genre_points = match (style, &candidate_style) {
+                (Some(base), Some(peer)) if base.admits(peer) => 42,
+                (Some(_), Some(_)) => return None,
+                (None, Some(_)) if has_style => return None,
+                _ if discovery => return None,
+                _ if position >= 8 => return None,
+                (Some(_), None)
+                    if position >= 3 && group.seed.tags.is_disjoint(&candidate.tags) =>
+                {
+                    return None;
+                }
+                _ => 0,
+            };
+            let track = &candidate.track;
+            let tags = group.seed.tags.intersection(&candidate.tags).count().min(4) as i32;
+            let familiar = familiar.contains(&key(&track.artist))
+                || seeds.iter().any(|s| s.matches_artist(track));
+            Some(
+                genre_points + affinity + tags * 5
+                    - position.min(80) as i32 / 3
+                    - if familiar { 16 } else { 0 },
+            )
+        };
+        let lane = *used_styles.entry(style.clone()).or_insert_with(|| {
+            related.push(Vec::new());
+            additional.push(Vec::new());
+            related.len() - 1
+        });
+        related[lane].extend(
+            group.peers.iter().enumerate().filter_map(|(pos, cand)| {
+                score(cand, pos, false).map(|score| (score, &cand.track))
+            }),
+        );
+        additional[lane].extend(
+            fresh
+                .iter()
+                .enumerate()
+                .filter_map(|(pos, cand)| score(cand, pos, true).map(|score| (score, &cand.track))),
+        );
+    }
+    let related_ids: HashSet<_> = related
+        .iter()
+        .flatten()
+        .map(|(_, track)| track.id)
+        .collect();
+    let related_names: HashSet<_> = related
+        .iter()
+        .flatten()
+        .map(|(_, track)| signature(track))
+        .collect();
+    for lane in &mut additional {
+        lane.retain(|(_, track)| {
+            !related_ids.contains(&track.id) && !related_names.contains(&signature(track))
+        });
+    }
+    for lane in related.iter_mut().chain(&mut additional) {
+        lane.sort_unstable_by_key(|(score, track)| (std::cmp::Reverse(*score), track.id));
+    }
+    for slot in 0..limit {
+        let selected = {
+            let take = |lanes: &mut [Vec<(i32, &Track)>]| {
+                let len = lanes.len();
+                for offset in 0..len {
+                    let lane = &mut lanes[(slot + offset) % len];
+                    if let Some(index) = lane.iter().position(|(_, track)| {
+                        !seen.contains(&track.id)
+                            && !names.contains(&signature(track))
+                            && tracks.last().is_none_or(|last| !same_artist(last, track))
+                            && tracks
+                                .iter()
+                                .filter(|entry| same_artist(entry, track))
+                                .take(2)
+                                .count()
+                                < 2
+                    }) {
+                        return Some(lane.remove(index).1.clone());
+                    }
+                }
+                None
+            };
+            if slot % 4 == 3 {
+                take(&mut additional).or_else(|| take(&mut related))
+            } else {
+                take(&mut related).or_else(|| take(&mut additional))
+            }
+        };
+        let Some(track) = selected else {
+            break;
+        };
+        seen.insert(track.id);
+        names.insert(signature(&track));
+        tracks.push(track);
+    }
+    tracks
+}
+
+pub fn wave_suggestions(
+    client: &ScClient,
+    seeds: &[Seed],
+    excluded: &HashSet<i64>,
+    familiar: &HashSet<String>,
+    batch: usize,
+    limit: usize,
+) -> Vec<Track> {
+    let groups = collect_groups(client, seeds, true);
+    let mut styles = HashSet::new();
+    let queries: Vec<_> = groups
+        .iter()
+        .filter_map(|group| WaveStyle::from_profile(&group.seed))
+        .filter(|style| styles.insert(style.name.clone()))
+        .collect();
+    let fresh = std::thread::scope(|scope| {
+        let requests: Vec<_> = queries
+            .iter()
+            .cycle()
+            .skip(batch.wrapping_mul(3) % queries.len().max(1))
+            .take(queries.len().min(3))
+            .map(|style| {
+                scope.spawn(move || {
+                    client
+                        .wave_search(&style.name, (batch % 5) * 30)
+                        .unwrap_or_default()
+                })
+            })
+            .collect();
+        requests
+            .into_iter()
+            .filter_map(|job| job.join().ok())
+            .flatten()
+            .filter_map(|row| {
+                crate::sc::parse_track(&row, &client.client_id)
+                    .map(|track| Profile::from_raw(track, &row))
+            })
+            .collect::<Vec<_>>()
+    });
+    wave_candidates(&groups, &fresh, seeds, excluded, familiar, limit)
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -433,6 +691,67 @@ pub fn build_daily(client: &ScClient, seeds: &[Seed], today: u64) -> Result<Dail
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn wave_rejects_known_conflicts_despite_shared_tags_and_uses_both_tastes() {
+        let groups = [
+            Group {
+                seed: item(1, "A", "Phonk", "night drive underground"),
+                peers: vec![
+                    item(3, "C", "Mexipop", "night drive underground"),
+                    item(4, "D", "Hip Hop/Rap", "phonk night drive"),
+                ],
+            },
+            Group {
+                seed: item(2, "B", "Classical", "night drive underground"),
+                peers: vec![
+                    item(5, "E", "K-Pop", "night drive underground"),
+                    item(6, "F", "Classical", "piano"),
+                ],
+            },
+        ];
+        let seeds = [
+            Seed::weighted(&groups[0].seed.track, 5.0),
+            Seed::weighted(&groups[1].seed.track, 4.0),
+        ];
+        let queue = wave_candidates(&groups, &[], &seeds, &HashSet::new(), &HashSet::new(), 30);
+        assert_eq!(
+            queue.iter().map(|t| t.id).collect::<HashSet<_>>(),
+            HashSet::from([4, 6])
+        );
+    }
+
+    #[test]
+    fn fresh_wave_candidates_are_separate_from_related_and_genre_gated() {
+        let groups = [Group {
+            seed: item(1, "A", "K-pop", "dance upbeat"),
+            peers: vec![
+                item(2, "B", "K-pop", "dance"),
+                item(3, "C", "K-pop", ""),
+                item(4, "D", "K-pop", ""),
+                item(5, "E", "K-pop", ""),
+            ],
+        }];
+        let fresh = [
+            item(5, "E", "K-pop", "dance upbeat"),
+            item(6, "F", "Mexipop", "dance upbeat"),
+            item(7, "G", "Pop", "kpop"),
+            item(8, "H", "", "dance upbeat"),
+        ];
+        let seeds = [Seed::weighted(&groups[0].seed.track, 5.0)];
+        let queue = wave_candidates(
+            &groups,
+            &fresh,
+            &seeds,
+            &HashSet::new(),
+            &HashSet::new(),
+            30,
+        );
+        assert_eq!(
+            queue.iter().map(|t| t.id).collect::<Vec<_>>(),
+            [2, 3, 4, 7, 5]
+        );
+    }
+
     #[test]
     fn shared_rap_tags_do_not_admit_unrelated_bass() {
         let seed = item(1, "dark prince", "Rap", "\"underground rap\" hyperpop");

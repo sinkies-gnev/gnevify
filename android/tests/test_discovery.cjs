@@ -53,3 +53,40 @@ test('drum and bass in a mixed listening history does not authorize dubstep',()=
  assert.ok(result.some(t=>t.id===5));
  assert.ok(!result.some(t=>t.id===3));
 });
+
+
+test('multiple related lists and generic tags cannot admit an explicitly foreign genre',()=>{
+ const wrong=track(101,'Majix','Latin','trap underground');
+ assert.deepEqual(E.rank([{seed:rap,tracks:[wrong,rec]},{seed:onda,tracks:[wrong,rec]}]).map(t=>t.id),[rec.id]);
+ assert.deepEqual(E.rank([{seed:wrong,tracks:[track(102,'Another latin artist','Latin'),rec]}]).map(t=>t.id),[102]);
+});
+
+test('radio refill deduplicates recordings and spaces artists across the batch seam',()=>{
+ const previous=track(103,'New Artist','Rap','','Single');
+ const q=E.queue([previous],0,0,true);
+ const clone=track(104,'Archive','Rap','','New Artist — Single');
+ const same=track(105,'New Artist','Rap');
+ const fresh=track(106,'Other Artist','Rap');
+ assert.equal(E.fill(q,[clone,same,fresh]),2);
+ assert.deepEqual(q.items.map(t=>t.id),[103,106,105]);
+});
+
+test('specific scene evidence wins over plain broad genre labels',()=>{
+ const seed=track(110,'A','Hip Hop','"dark trap" underground');
+ const generic=track(111,'B','Hip Hop');
+ const similar=track(112,'C','Hip Hop','"dark trap" underground');
+ assert.deepEqual(E.rank([{seed,tracks:[generic,similar]}]).map(t=>t.id),[112]);
+ assert.deepEqual(E.rank([{seed:generic,tracks:[track(113,'D','Hip Hop')]}]).map(t=>t.id),[113]);
+});
+
+
+test('a seed without metadata cannot override an established genre',()=>{
+ const unknown=track(120,'Unlabelled listener pick','');
+ const disco=track(121,'Remixer','Disco');
+ const electronica=track(122,'Dance Act','Electronic');
+ const connected=track(123,'Related Act','');
+ const groups=[{seed:rap,tracks:[rec]},{seed:unknown,tracks:[disco,electronica,connected]}];
+ const ids=E.rank(groups).map(t=>t.id);
+ assert.ok(ids.includes(rec.id)&&ids.includes(connected.id));
+ assert.ok(!ids.includes(disco.id)&&!ids.includes(electronica.id));
+});

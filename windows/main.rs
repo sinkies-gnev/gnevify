@@ -302,6 +302,8 @@ struct MusicApp {
     wave_active: bool,
     wave_loading: bool,
     wave_started: Instant,
+    wave_retry: wave::Refill,
+    wave_batch: usize,
     loading: bool,
     api_error: Option<String>,
 
@@ -393,6 +395,8 @@ impl MusicApp {
             wave_active: false,
             wave_loading: false,
             wave_started: Instant::now(),
+            wave_retry: wave::Refill::default(),
+            wave_batch: 0,
             loading: false,
             api_error: None,
             settings_open: false,
@@ -687,24 +691,45 @@ impl MusicApp {
 
     fn start_wave(&mut self) {
         if self.wave_loading { return; }
+        self.wave_retry = wave::Refill::default();
+        self.request_wave();
+    }
+
+    fn request_wave(&mut self) {
         self.wave_active = true;
         self.wave_loading = true;
         self.wave_error = None;
         self.wave_started = Instant::now();
         self.wave_request = self.wave_request.wrapping_add(1);
         let request = self.wave_request;
+        let batch = self.wave_batch;
+        self.wave_batch = batch.wrapping_add(1);
         let library = self.config.playlists.iter().rev().flat_map(|p| p.tracks.iter()).take(500).cloned().collect::<Vec<_>>();
-        let seeds = self.history.seeds(&self.config.liked, &library);
-        let recent = self.history.recent().chain(self.recent_wave.iter().copied()).collect();
+        let seeds = self.history.wave_seeds(&self.config.liked, &library, batch);
+        let recent = self.history.recent().chain(self.recent_wave.iter().copied())
+            .chain(self.player.queue.iter().filter(|_| self.player.endless).map(|t| t.id)).collect();
         let familiar = self.history.familiar_artists(&self.config.liked, &library);
-        let tx = self.api_tx.clone();
-        let http = self.sc_http.clone();
-        let cid = self.config.effective_sc_id();
-        thread::spawn(move || {
-            let mut client = sc::ScClient::new(http, cid);
-            let result = wave::build(&mut client, seeds, &recent, &familiar);
-            let _ = tx.send(ApiMsg::WaveResult(request, result));
-        });
+        self.with_soundcloud(move |client| ApiMsg::WaveResult(request, wave::build(client, seeds, &recent, &familiar, batch)));
+    }
+
+    fn service_wave(&mut self) {
+        let now = Instant::now();
+        if self.wave_loading && now.duration_since(self.wave_started) >= Duration::from_secs(30) {
+            self.wave_failed("Волна грузится слишком долго. Проверь интернет и нажми «Повторить».".into());
+        }
+        if !self.player.endless || self.wave_loading { return; }
+        if let Some(index) = self.player.index {
+            let remaining = self.player.queue.len().saturating_sub(index + 1);
+            if self.wave_retry.should_request(now, remaining) {
+                self.request_wave();
+            }
+        }
+    }
+
+    fn wave_failed(&mut self, error: String) {
+        self.wave_loading = false;
+        self.wave_retry.failed(Instant::now());
+        self.wave_error = Some(error);
     }
 
     fn track_listening(&mut self) {
@@ -713,7 +738,7 @@ impl MusicApp {
             return;
         };
         let playing = !self.player.paused && !self.player.downloading;
-        if self.listen.observe(track, self.player.position(), playing) {
+        if self.listen.observe(track, self.player.position(), playing && !self.player.waiting_for_wave()) {
             self.history.record(track, self.queue_auto || self.smart_ids.contains(&track.id));
         }
         if self.player.endless && !self.player.downloading && self.player.position() > Duration::from_secs(2)
@@ -833,12 +858,12 @@ impl MusicApp {
         }
         self.player.endless=wave;
         self.player.smart_continuation = !wave && self.config.shuffle == shuffle::Mode::Smart;
-        if !wave {
-            self.wave_request = self.wave_request.wrapping_add(1);
-            self.wave_loading = false;
-            self.wave_active = false;
-            if self.config.shuffle==shuffle::Mode::Smart { self.request_smart(); }
-        }
+        self.wave_request = self.wave_request.wrapping_add(1);
+        self.wave_loading = false;
+        self.wave_error = None;
+        self.wave_retry = wave::Refill::default();
+        self.wave_active = wave;
+        if !wave && self.config.shuffle==shuffle::Mode::Smart { self.request_smart(); }
     }
 
     fn handle_api(&mut self, msg: ApiMsg) {
@@ -907,7 +932,20 @@ impl MusicApp {
                 self.wave_loading = false;
                 match result {
                     Ok((list, personalized)) => {
+                        let continuing = self.player.endless && self.player.index.is_some();
+                        let queue = if continuing { self.player.queue.as_slice() } else { &[] };
+                        let list = wave::order_batch(queue, list);
+                        if list.is_empty() {
+                            self.wave_failed("Не нашли новых треков для волны.".into());
+                            return;
+                        }
                         self.wave_personalized = personalized;
+                        self.wave_retry = wave::Refill::default();
+                        if continuing {
+                            self.player.append_wave(list);
+                            self.wave_list.clone_from(&self.player.queue);
+                            return;
+                        }
                         self.wave_list = list.clone();
                         self.listen = wave::ListenSession::default();
                         self.cancel_smart();
@@ -919,7 +957,7 @@ impl MusicApp {
                         self.fail_count = 0;
                         self.refreshed_epoch = None;
                     }
-                    Err(error) => self.wave_error = Some(error),
+                    Err(error) => self.wave_failed(error),
                 }
             }
             ApiMsg::TrackRefreshed(epoch, res) => {
@@ -988,6 +1026,10 @@ impl MusicApp {
             self.player.skip();
         } else {
             self.player.stop();
+            if self.player.endless {
+                self.wave_request = self.wave_request.wrapping_add(1);
+                self.wave_failed("Не удалось воспроизвести несколько треков волны. Нажми «Повторить».".into());
+            }
             self.fail_count = 0;
         }
     }
@@ -1329,9 +1371,9 @@ impl MusicApp {
         let text_rect = Rect::from_min_max(egui::pos2(x,primary.top()+60.0),egui::pos2(primary.right()-20.0, primary.top()+116.0));
         fit_text(&p,text_rect,title,32.0,fade_col(TEXT,fx.alpha));
         fit_text(&p,text_rect.translate(egui::vec2(0.0,39.0)),sub,14.0,fade_col(SUBTLE,fx.alpha));
-        let playing = self.player.endless && self.player.current().is_some() && !self.player.paused && !self.player.downloading;
+        let playing = self.player.endless && self.player.current().is_some() && !self.player.paused && !self.player.downloading && !self.player.waiting_for_wave();
         let play = Rect::from_min_size(egui::pos2(x,primary.bottom()-66.0),Vec2::new(143.0,42.0));
-        if control(ui,play,if playing {"Приостановить"} else {"Запустить волну"},None,true,!self.wave_loading,fx.alpha).clicked() {
+        if control(ui,play,if playing {"Приостановить"} else {"Запустить волну"},None,true,!self.wave_loading || self.player.endless,fx.alpha).clicked() {
             if self.player.endless && self.player.current().is_some() { self.player.toggle(); }
             else { self.start_wave(); }
         }
@@ -1355,10 +1397,9 @@ impl MusicApp {
         fit_text(&p,Rect::from_min_size(egui::pos2(x,right_bottom.top()+44.0),Vec2::new(right_bottom.width()-30.0,24.0)),next,14.0,fade_col(TEXT,fx.alpha));
         fit_text(&p,Rect::from_min_size(egui::pos2(x,right_bottom.top()+71.0),Vec2::new(right_bottom.width()-30.0,20.0)),&info,12.0,fade_col(SUBTLE,fx.alpha));
         ui.add_space(20.0);
-        if self.wave_loading { ui.spinner(); return; }
+        if self.wave_loading { ui.spinner(); }
         if let Some(err) = self.wave_error.clone() {
             if Self::error_card(ui,fx,&err) { self.start_wave(); }
-            return;
         }
         let list = self.wave_list.clone();
         if !list.is_empty() {
@@ -1823,7 +1864,10 @@ impl MusicApp {
                 let (a,b) = current.as_ref().map(track_colors).unwrap_or((Color32::from_gray(43), CARD));
                 self.paint_cover(&p, cover, 13.0, current.as_ref().and_then(|track| track.artwork.as_deref()), (a, b), 1.0);
                 let title = current.as_ref().map(|t| t.title.as_str()).unwrap_or("Сейчас ничего не играет");
+                let wave_waiting = self.player.waiting_for_wave();
                 let artist = if waiting { if self.smart_loading { "Подбираем похожие треки…" } else { "Ищем дальше · повторим автоматически" } }
+                    else if wave_waiting && self.wave_loading { "Подбираем треки для волны…" }
+                    else if wave_waiting && self.wave_retry.exhausted() { "Волна ждёт обновления" }
                     else if self.player.measuring_loudness() { "Измеряем громкость трека…" }
                     else { current.as_ref().map(|t| t.artist.as_str()).unwrap_or("Выберите трек или запустите волну") };
                 let text_left = cover.right() + 13.0;
@@ -1844,7 +1888,7 @@ impl MusicApp {
                 if response.clicked() { self.cycle_shuffle(); }
 
                 if control(ui,prev,"Предыдущий трек",Some(ic::PREV),false,active || waiting,1.0).clicked() { self.player.prev(); }
-                let playing = active && !self.player.paused;
+                let playing = active && !self.player.paused && !wave_waiting;
                 if control(ui,play,if playing {"Пауза"} else {"Воспроизвести"},Some(if playing {ic::PAUSE} else {ic::PLAY}),true,!self.player.downloading && !waiting,1.0).clicked() {
                     if active { self.player.toggle(); } else if current.is_none() && !self.wave_loading { self.start_wave(); }
                 }
@@ -1854,7 +1898,7 @@ impl MusicApp {
                 let start = if self.player.measuring_loudness() { "LUFS…".into() } else if self.player.downloading {format!("{:.0}%", progress*100.0)} else {fmt_dur(pos)};
                 p.text(egui::pos2(layout.timeline.left()-9.0,time_y),Align2::RIGHT_CENTER,start,FontId::monospace(11.0),SUBTLE);
                 p.text(egui::pos2(layout.timeline.right()+9.0,time_y),Align2::LEFT_CENTER,fmt_dur(dur),FontId::monospace(11.0),SUBTLE);
-                let (seek, time) = slider_at(ui, layout.timeline, "Перемотка", progress, active && !dur.is_zero());
+                let (seek, time) = slider_at(ui, layout.timeline, "Перемотка", progress, active && !wave_waiting && !dur.is_zero());
                 if (seek.clicked() || seek.drag_stopped()) && let Some(t) = time {
                     self.player.seek(dur.mul_f32(t.min(0.998)));
                     self.listen.reposition(self.player.position());
@@ -2417,13 +2461,6 @@ impl eframe::App for MusicApp {
             self.handle_player_event(ev);
         }
         self.track_listening();
-        if self.player.take_needs_refill() && self.player.endless {
-            self.start_wave();
-        }
-        if self.wave_loading && self.wave_started.elapsed().as_secs() > 44 {
-            self.wave_loading = false;
-            self.wave_error = Some("Волна грузится слишком долго — проверь интернет и нажми «Повторить»".into());
-        }
         if let Some(e) = self.player.take_decode_error() {
             eprintln!("плеер: {}", e);
             self.skip_failed();
@@ -2435,6 +2472,7 @@ impl eframe::App for MusicApp {
         }
         self.player.tick();
         self.service_smart();
+        self.service_wave();
 
         let update_was_open = self.update_modal_open();
         #[cfg(windows)]
@@ -3012,6 +3050,39 @@ fn main() -> eframe::Result<()> {
             Ok(Box::new(app))
         }),
     )
+}
+
+#[cfg(test)]
+#[test]
+fn wave_result_appends_without_resetting_current_playback() {
+    let mut app = MusicApp::new();
+    let track = |id, artist: &str| Track {
+        id, source: track::Source::Sc, owner_id: id, artist: artist.into(),
+        title: format!("Track {id}"), duration: 180, artwork: None, url: String::new(), sc: None,
+    };
+    app.player.queue = vec![track(1, "A"), track(2, "B")];
+    app.player.index = Some(0);
+    app.player.endless = true;
+    app.player.paused = true;
+    app.player.playback_epoch = 123;
+    app.wave_loading = true;
+    app.handle_api(ApiMsg::WaveResult(0, Ok((vec![track(3, "C")], true))));
+    assert_eq!(app.player.queue.iter().map(|t| t.id).collect::<Vec<_>>(), [1, 2, 3]);
+    assert_eq!(app.player.index, Some(0));
+    assert_eq!(app.player.playback_epoch, 123);
+    assert!(app.player.paused);
+    assert_eq!(app.wave_list.iter().map(|t| t.id).collect::<Vec<_>>(), [1, 2, 3]);
+}
+
+#[cfg(test)]
+#[test]
+fn stale_wave_result_cannot_change_a_new_playback_queue() {
+    let mut app = MusicApp::new();
+    app.wave_loading = true;
+    app.wave_request = 9;
+    app.handle_api(ApiMsg::WaveResult(8, Err("stale".into())));
+    assert!(app.wave_loading);
+    assert!(app.wave_error.is_none());
 }
 
 #[cfg(test)]

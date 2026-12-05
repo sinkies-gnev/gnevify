@@ -90,10 +90,17 @@ const charts=async()=>{
  const rows=await api('/charts',{kind:'trending',genre:'soundcloud:genres:all-music',limit:28});
  return (rows.collection||[]).map(r=>E.parse(r.track||r)).filter(Boolean);
 };
-const groups=async seeds=>(await Promise.allSettled(seeds.slice(0,5).map(async seed=>{
- const [info,peers]=await Promise.all([seed.stream?seed:track(seed.id).catch(()=>null),related(seed.id)]);
- return {seed:info||seed,tracks:peers};
-}))).flatMap(r=>r.status==='fulfilled'?[r.value]:[]);
+async function groups(seeds,round=0){
+ const batch=await Promise.allSettled(seeds.slice(0,5).map(async seed=>{
+  const [info,first]=await Promise.all([seed.stream?seed:track(seed.id).catch(()=>null),related(seed.id)]);
+  if(!round||!first.length)return {seed:info||seed,tracks:first};
+  const anchor=first[(round-1)%first.length];
+  const more=await related(anchor.id).catch(()=>[]);
+  return {seed:info||seed,tracks:[...first,...more]};
+ }));
+ if(batch.length&&batch.every(r=>r.status==='rejected'))throw batch[0].reason;
+ return batch.flatMap(r=>r.status==='fulfilled'?[r.value]:[]);
+}
 function checkedStream(s){const u=new URL(s);if(u.protocol!=='https:'||u.username||u.password||u.port||!/(^|\.)(sndcdn\.com|soundcloud\.cloud)$/.test(u.hostname))throw new Error('Получен неподдерживаемый адрес аудио');return u.href;}
 async function stream(value){
  const resolve=async t=>{if(!t?.stream)throw new Error('Трек недоступен');return {url:checkedStream((await api(t.stream,{track_authorization:t.authorization||undefined})).url),hls:t.protocol==='hls'};};

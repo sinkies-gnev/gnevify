@@ -80,11 +80,35 @@ impl ScClient {
             .map_err(|e| format!("SoundCloud: {}", e.without_url()))
     }
 
+    pub(crate) fn wave_search(&self, query: &str, offset: usize) -> Result<Vec<Value>, String> {
+        let response: Value = self
+            .http
+            .get("https://api-v2.soundcloud.com/search/tracks")
+            .query(&[
+                ("q", query),
+                ("client_id", &self.client_id),
+                ("limit", "30"),
+                ("offset", &offset.to_string()),
+                ("app_locale", "en"),
+            ])
+            .header("User-Agent", UA)
+            .timeout(Duration::from_secs(6))
+            .send()
+            .and_then(|r| r.error_for_status())
+            .and_then(|r| r.json())
+            .map_err(|e| format!("SoundCloud: {}", e.without_url()))?;
+        Ok(response
+            .get("collection")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default())
+    }
+
     /// Топ-чарт — «волна» для SoundCloud.
-    pub fn charts(&mut self, limit: u32) -> Result<Vec<Track>, String> {
+    pub fn charts(&mut self, limit: u32, offset: usize) -> Result<Vec<Track>, String> {
         let url = format!(
-            "https://api-v2.soundcloud.com/charts?kind=trending&genre=soundcloud%3Agenres%3Aall-music&limit={}&client_id={}&app_locale=en",
-            limit, self.client_id
+            "https://api-v2.soundcloud.com/charts?kind=trending&genre=soundcloud%3Agenres%3Aall-music&limit={}&offset={}&client_id={}&app_locale=en",
+            limit, offset, self.client_id
         );
         let v = self.get_json(&url)?;
         let cid = self.client_id.clone();

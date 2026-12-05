@@ -58,7 +58,7 @@ pub struct Player {
     pub index: Option<usize>,
     /// Бесконечный режим («волна»).
     pub endless: bool,
-    needs_refill: bool,
+    waiting_for_wave: bool,
     pub smart_continuation: bool,
     waiting_for_smart: bool,
     pub playback_epoch: u64,
@@ -114,7 +114,7 @@ impl Player {
             queue: vec![],
             index: None,
             endless: false,
-            needs_refill: false,
+            waiting_for_wave: false,
             smart_continuation: false,
             waiting_for_smart: false,
             playback_epoch: 0,
@@ -189,12 +189,21 @@ impl Player {
         self.endless = false;
         self.smart_continuation = false;
         self.waiting_for_smart = false;
-        self.needs_refill = false;
+        self.waiting_for_wave = false;
         self.start_current(0.06); // короткий fade против щелчка
     }
 
-    pub fn take_needs_refill(&mut self) -> bool {
-        std::mem::take(&mut self.needs_refill)
+    pub fn waiting_for_wave(&self) -> bool { self.waiting_for_wave }
+
+    pub fn append_wave(&mut self, tracks: Vec<Track>) {
+        let Some(index) = self.index.filter(|_| self.endless && !tracks.is_empty()) else { return; };
+        let prune = index.saturating_sub(crate::wave::QUEUE_LOOKBACK);
+        self.queue.drain(..prune);
+        self.index = Some(index - prune);
+        self.queue.extend(tracks);
+        if self.waiting_for_wave {
+            self.advance();
+        }
     }
 
     pub fn waiting_for_smart(&self) -> bool { self.waiting_for_smart }
@@ -227,8 +236,8 @@ impl Player {
             if i + 1 < self.queue.len() {
                 self.index = Some(i + 1);
                 self.start_current(0.06);
-            } else if self.smart_continuation {
-                if !self.waiting_for_smart {
+            } else if self.smart_continuation || self.endless {
+                if !self.waiting_for_smart && !self.waiting_for_wave {
                     self.offset = self.position();
                     self.playback_epoch = self.playback_epoch.wrapping_add(1);
                     self.pending_start = None;
@@ -237,13 +246,9 @@ impl Player {
                     self.current_path = None;
                     self.downloading = false;
                     self.paused = false;
-                    self.waiting_for_smart = true;
+                    self.waiting_for_smart = self.smart_continuation;
+                    self.waiting_for_wave = self.endless;
                 }
-                self.needs_refill = true;
-            } else if self.endless {
-                self.sink = None;
-                self.index = None;
-                self.needs_refill = true;
             } else {
                 self.stop();
             }
@@ -252,7 +257,7 @@ impl Player {
 
     pub fn prev(&mut self) {
         self.kill_fade();
-        if self.waiting_for_smart && self.index.is_some() {
+        if (self.waiting_for_smart || self.waiting_for_wave) && self.index.is_some() {
             self.start_current(0.06);
             return;
         }
@@ -271,7 +276,7 @@ impl Player {
     pub fn stop(&mut self) {
         self.playback_epoch = self.playback_epoch.wrapping_add(1);
         self.waiting_for_smart = false;
-        self.needs_refill = false;
+        self.waiting_for_wave = false;
         self.kill_fade();
         self.pending_start = None;
         self.sink = None;
@@ -283,6 +288,10 @@ impl Player {
     }
 
     pub fn toggle(&mut self) {
+        if self.waiting_for_wave {
+            self.retry_current();
+            return;
+        }
         if self.downloading {
             return;
         }
@@ -346,7 +355,7 @@ impl Player {
         }
         self.update_normalization();
         let duration = self.configured_fade();
-        if duration > 0.05 || self.normalize || self.smart_continuation { self.prepare_upcoming(); }
+        if duration > 0.05 || self.normalize || self.smart_continuation || self.endless { self.prepare_upcoming(); }
         if duration <= 0.05 { return; }
         if self.fading.is_some() || self.paused || self.downloading || self.is_finished() {
             return;
@@ -478,7 +487,7 @@ impl Player {
         let track = self.queue[idx].clone();
         self.playback_epoch = self.playback_epoch.wrapping_add(1);
         self.waiting_for_smart = false;
-        self.needs_refill = false;
+        self.waiting_for_wave = false;
         self.decode_error = None;
         self.kill_fade();
         self.pending_start = None;
@@ -730,7 +739,6 @@ mod tests {
         p.smart_continuation = true;
         for _ in 0..6 { p.next(); }
         assert_eq!(p.current().map(|t| t.id), Some(1));
-        assert!(p.take_needs_refill());
         assert!(p.waiting_for_smart());
         let next = Track { id: 2, ..p.queue[0].clone() };
         p.queue.push(next);
@@ -738,6 +746,61 @@ mod tests {
         assert_eq!(p.current().map(|t| t.id), Some(2));
         assert!(!p.waiting_for_smart());
     }
+    #[test]
+    fn repeated_next_at_wave_tail_keeps_the_current_track() {
+        let mut p = Player::new();
+        p.queue.push(wave_track(101, "A"));
+        p.index = Some(0);
+        p.endless = true;
+        p.offset = Duration::from_secs(17);
+        for _ in 0..6 { p.next(); }
+        assert_eq!(p.current().map(|t| t.id), Some(101));
+        assert_eq!(p.position(), Duration::from_secs(17));
+        let epoch = p.playback_epoch;
+        assert!(p.waiting_for_wave());
+        assert!(!p.is_finished());
+        p.append_wave(vec![wave_track(102, "B")]);
+        assert_eq!(p.current().map(|t| t.id), Some(102));
+        assert_eq!(p.queue.iter().map(|t| t.id).collect::<Vec<_>>(), [101, 102]);
+        assert_eq!(p.playback_epoch, epoch + 1);
+        assert!(!p.waiting_for_wave());
+    }
+
+    #[test]
+    fn appending_a_wave_batch_keeps_the_live_audio_clock_advancing() {
+        use rodio::Source;
+        let mut p = Player::new();
+        p.queue = vec![wave_track(101, "A"), wave_track(102, "B")];
+        p.index = Some(0);
+        p.endless = true;
+        p.set_volume(0.0);
+        let audio = rodio::source::SineWave::new(440.0).take_duration(Duration::from_secs(5)).convert_samples::<i16>();
+        assert!(p.append_source(audio, 0.06));
+        let elapsed = |player: &Player, threshold| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            while player.position() < threshold && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert!(player.position() >= threshold);
+        };
+        elapsed(&p, Duration::from_millis(100));
+        let before = p.position();
+        let epoch = p.playback_epoch;
+        p.append_wave(vec![wave_track(103, "C")]);
+        assert_eq!(p.current().map(|t| t.id), Some(101));
+        assert_eq!(p.playback_epoch, epoch);
+        assert!(p.position() >= before);
+        elapsed(&p, before + Duration::from_millis(150));
+    }
+
+    fn wave_track(id: i64, artist: &str) -> Track {
+        Track {
+            id, source: crate::track::Source::Sc, owner_id: 0,
+            artist: artist.into(), title: format!("Track {id}"), duration: 40, artwork: None,
+            url: String::new(), sc: None,
+        }
+    }
+
     #[test]
     fn mix_uses_best_ready_track_and_keeps_queue_order_on_a_tie() {
         assert_eq!(best_candidate([None, Some(4.2), Some(0.1), Some(0.1)].into_iter()), Some(2));
