@@ -12,13 +12,13 @@
       "iconURL": "https://raw.githubusercontent.com/sinkies-gnev/gnevify/main/ios/web/logo.png",
       "versions": [
         {
-          "version": "1.4.7",
-          "buildVersion": "12",
+          "version": "1.4.8",
+          "buildVersion": "13",
           "date": "2026-12-05",
-          "localizedDescription": "«Моя волна» заранее пополняет очередь, не перезапуская текущий трек. Подбор учитывает личные прослушивания, лайки и сохранённую музыку, отсекает явно чужие жанры и реже повторяет песни и исполнителей. Отдельный сервер не нужен.",
-          "downloadURL": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v7/GNEVIFY-AltStore.ipa",
-          "size": 850142,
-          "sha256": "5852abe938a1c3f952626f88743fe31932b47b6e1bd6e3a35700de382c057115",
+          "localizedDescription": "«Моя волна» и умное перемешивание больше не предлагают длинные DJ-сеты. Случайная жанровая метка не подмешивает Drum & Bass, дабстеп и другие басовые поджанры в подборки с другим вкусом. Недавно пропущенные рекомендации не появляются сразу снова. Свои треки и сеты по-прежнему можно включать вручную.",
+          "downloadURL": "https://github.com/sinkies-gnev/gnevify/releases/download/updates-v8/GNEVIFY-AltStore.ipa",
+          "size": 850632,
+          "sha256": "d917fb8a3cd109affc7cd4e53b26829140b14a100aace922707f1427f5fde2f3",
           "minOSVersion": "16.0"
         }
       ],
