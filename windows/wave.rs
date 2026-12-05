@@ -345,7 +345,7 @@ impl History {
     }
 
     pub fn recent(&self) -> impl Iterator<Item = i64> + '_ {
-        self.tracks.iter().take(25).map(|t| t.id)
+        self.tracks.iter().take(120).map(|t| t.id)
     }
 }
 
@@ -379,7 +379,7 @@ fn finish_wave(
             &[],
             charts()?
                 .into_iter()
-                .filter(|t| seen.insert(t.id))
+                .filter(|t| crate::recommendations::recommendation_track(t) && seen.insert(t.id))
                 .collect(),
         );
         recommendations.truncate(TARGET);

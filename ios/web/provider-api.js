@@ -86,17 +86,18 @@ async function artistTracks(item){
  }
  return [...out.values()];
 }
-const charts=async()=>{
- const rows=await api('/charts',{kind:'trending',genre:'soundcloud:genres:all-music',limit:28});
+const charts=async(round=0)=>{
+ const rows=await api('/charts',{kind:'trending',genre:'soundcloud:genres:all-music',limit:28,offset:(round%8)*28});
  return (rows.collection||[]).map(r=>E.parse(r.track||r)).filter(Boolean);
 };
 async function groups(seeds,round=0){
  const batch=await Promise.allSettled(seeds.slice(0,5).map(async seed=>{
   const [info,first]=await Promise.all([seed.stream?seed:track(seed.id).catch(()=>null),related(seed.id)]);
-  if(!round||!first.length)return {seed:info||seed,tracks:first};
-  const anchor=first[(round-1)%first.length];
+  const peers=first.filter(E.recommendationTrack);
+  if(!round||!peers.length)return {seed:info||seed,tracks:peers};
+  const anchor=peers[(round-1)%peers.length];
   const more=await related(anchor.id).catch(()=>[]);
-  return {seed:info||seed,tracks:[...first,...more]};
+  return {seed:info||seed,tracks:[...peers,...more.filter(E.recommendationTrack)]};
  }));
  if(batch.length&&batch.every(r=>r.status==='rejected'))throw batch[0].reason;
  return batch.flatMap(r=>r.status==='fulfilled'?[r.value]:[]);

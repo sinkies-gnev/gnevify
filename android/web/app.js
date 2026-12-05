@@ -170,12 +170,12 @@ async function daily(){
  finally{dailyBusy=false;root.setAttribute('aria-busy','false');if(dailyRefresh){dailyRefresh=false;if(activeView==='daily')void daily();}}
 }
 async function wave(){if(waveBusy)return;const root=$('wave-results');const seeds=recentSeeds();waveBusy=true;status(root,'Подбираем треки…');const epoch=loadEpoch;try{
- const recent=history.slice(0,60);
+ const recent=history.slice(0,160);
  const round=waveRound++;
  const groups=seeds.length?await S.groups(batchSeeds(seeds,round),Math.floor(round/Math.max(1,Math.ceil(seeds.length/5)))):[];
  const hydrated=new Map(groups.map(g=>[g.seed.id,g.seed]));
  const anchors=seeds.map(seed=>hydrated.get(seed.id)||seed);
- const tracks=seeds.length?E.rank(groups,new Set(recent.map(t=>t.id)),32,{anchors,recent}):await S.charts().catch(()=>[]);
+ const tracks=seeds.length?E.rank(groups,new Set(recent.map(t=>t.id)),32,{anchors,recent}):(await S.charts(round).catch(()=>[])).filter(t=>E.recommendationTrack(t)&&!recent.some(r=>r.id===t.id));
  if(!tracks.length){status(root, seeds.length?'Недостаточно подходящих треков. Попробуй добавить больше музыки.':'Начни с поиска — после первых прослушиваний появится личная волна.');return;}
  waveTaste=anchors;waveSeedCursor=round+1;waveRows=tracks;trackRows(root,tracks,{radio:true});if(epoch===loadEpoch)start(tracks,0,true);
  }catch(e){status(root,e.message);}finally{waveBusy=false;}}
@@ -528,10 +528,10 @@ async function prefill(s,force=false){if(!s||q!==s||(!s.radio&&s.mode!==2)||s.bu
  const seeds=batchSeeds(pool,round);
  s.busy=true;
  try{
-  const groups=seeds.length?await S.groups(seeds,s.radio?Math.floor(round/Math.max(1,Math.ceil(pool.length/5))):0):[];
-  const popular=!seeds.length&&s.radio?await S.charts():[];
+  const groups=seeds.length?await S.groups(seeds,Math.floor(round/Math.max(1,Math.ceil(pool.length/5)))):[];
+  const popular=!seeds.length&&s.radio?(await S.charts(round)).filter(E.recommendationTrack):[];
   if(q!==s||serial!==refill)return;
- const recent=unique([...s.items.slice(Math.max(0,s.at-24),s.at+1),...history.slice(0,60)]);
+ const recent=unique([...s.items.slice(Math.max(0,s.at-24),s.at+1),...history.slice(0,160)]);
  const excluded=new Set([...s.original,...s.items,...recent].map(t=>t.id));
  const hydrated=new Map(groups.map(g=>[g.seed.id,g.seed]));
  const anchors=pool.map(seed=>hydrated.get(seed.id)||seed);
@@ -558,6 +558,11 @@ function loadTrack(t){
  void S.stream(t).then(info=>{if(epoch!==loadEpoch)return;streamInfo=info;attachStream(info,epoch);}).catch(()=>handleFailure(epoch));
 }
 function start(items,index,radio=false){if(!items[index])return;clearTimeout(retry);++refill;fail=0;wanted=true;q=E.queue(items,index,mode,radio);q.taste=radio?waveTaste:E.tasteSeeds([q.anchor],[],items);q.discoveryRound=radio?waveSeedCursor:0;loadTrack(q.items[q.at]);void prefill(q,true);}
+function skipCurrent(){
+ const t=q?.items[q.at];
+ if(t&&(q.radio||q.recs.has(t.id)))remember(t,true);
+ wanted=true;step();
+}
 function step(){if(!q)return;const t=E.advance(q);if(t){wanted=true;loadTrack(t);void prefill(q);return;}
  ++loadEpoch;++routeEpoch;streamInfo=null;clearAudio();pending=false;if(q.waiting){render();void prefill(q);}else{wanted=false;render();}}
 function previous(){if(!q||!q.items[q.at])return;cancelOverlap();if(audio.currentTime>3&&!q.waiting){audio.currentTime=0;return;}if(!q.waiting&&q.at>0)--q.at;q.waiting=false;wanted=true;loadTrack(q.items[q.at]);}
@@ -567,9 +572,16 @@ function pausePlayback(){wanted=false;cancelOverlap();audio.pause();render();}
 function shuffle(){if(q&&!q.radio)cancelOverlap();mode=(mode+1)%modes.length;save('mode',mode);if(q&&!q.radio){++refill;clearTimeout(retry);q.busy=false;q.retryAt=0;fail=0;E.setMode(q,mode);if(q.waiting&&mode!==2){q.waiting=false;step();}else if(mode===2)void prefill(q,true);}render();toast(modes[mode]);}
 function seekTo(value){if(Number.isFinite(value)&&!pending){cancelOverlap();try{audio.currentTime=value;record.last=value;}catch{}}}
 function seek(event){seekTo(Number(event.target.value));}
-function heard(){updateTime();const t=q?.items[q.at];if(!t||!wanted||record.id!==t.id||record.done)return;const cur=audio.currentTime;const delta=cur-record.last;record.last=cur;if(delta>0&&delta<=2)record.read+=delta;if(record.read>=Math.min(10,Math.max(4,t.duration/4))){record.done=true;const prior=history.find(x=>x.id===t.id);const auto=(q.radio||q.recs.has(t.id))&&prior?.auto!==false;history=[{...slim(t),auto},...history.filter(x=>x.id!==t.id)].slice(0,240);save('history',history);if(!auto)tasteChanged();}}
+function remember(t,recommended){
+ const prior=history.find(x=>x.id===t.id);
+ const auto=recommended&&prior?.auto!==false;
+ history=[{...slim(t),auto},...history.filter(x=>x.id!==t.id)].slice(0,240);
+ save('history',history);
+ if(!recommended)tasteChanged();
+}
+function heard(){updateTime();const t=q?.items[q.at];if(!t||!wanted||record.id!==t.id||record.done)return;const cur=audio.currentTime;const delta=cur-record.last;record.last=cur;if(delta>0&&delta<=2)record.read+=delta;if(record.read>=Math.min(10,Math.max(4,t.duration/4))){record.done=true;remember(t,q.radio||q.recs.has(t.id));}}
 const on=(id,event,fn)=>$(id)?.addEventListener(event,fn);
-for(const key of ['play','now-play'])on(key,'click',toggle);for(const key of ['next','now-next'])on(key,'click',()=>{wanted=true;step();});for(const key of ['prev','now-prev'])on(key,'click',previous);for(const key of ['shuffle','now-shuffle'])on(key,'click',shuffle);for(const key of ['progress','now-progress'])on(key,'change',seek);
+for(const key of ['play','now-play'])on(key,'click',toggle);for(const key of ['next','now-next'])on(key,'click',skipCurrent);for(const key of ['prev','now-prev'])on(key,'click',previous);for(const key of ['shuffle','now-shuffle'])on(key,'click',shuffle);for(const key of ['progress','now-progress'])on(key,'change',seek);
 on('now-like','click',()=>{const t=q?.items[q.at];if(t)toggleLike(t);});
 on('now-add','click',()=>{const t=q?.items[q.at];if(t)addTrack(t);});
 on('now-artist','click',()=>{const t=q?.items[q.at];if(t){if($('now-playing')?.open)$('now-playing').close();void openArtist(t);}});
@@ -606,7 +618,7 @@ for(const media of mediaDecks){
   if(media===audio&&streamInfo&&media.getAttribute('src')&&!hls&&!fallbackEQ(loadEpoch,routeEpoch))handleFailure(loadEpoch);
  });
 }
-if('mediaSession' in navigator)for(const [name,fn] of Object.entries({play:()=>{if(audio.paused||q?.waiting&&!wanted)toggle();},pause:pausePlayback,nexttrack:()=>{wanted=true;step();},previoustrack:previous,seekto:e=>seekTo(e.seekTime)})){try{navigator.mediaSession.setActionHandler(name,fn);}catch{}}
+if('mediaSession' in navigator)for(const [name,fn] of Object.entries({play:()=>{if(audio.paused||q?.waiting&&!wanted)toggle();},pause:pausePlayback,nexttrack:skipCurrent,previoustrack:previous,seekto:e=>seekTo(e.seekTime)})){try{navigator.mediaSession.setActionHandler(name,fn);}catch{}}
 document.querySelectorAll('button[data-view]').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.view==='library')openList=null;view(b.dataset.view,{focus:true});}));
 on('wave-start','click',()=>q?.radio&&q.items[q.at]?toggle():void wave());
 async function searchCatalog(){
@@ -705,7 +717,7 @@ window.GnevifyWidgetCommand=command=>{
  if(command==='open'){const dialog=$('now-playing');if(q?.items[q.at]&&!dialog.open)dialog.showModal();return true;}
  if(!q?.items[q.at])return false;
  if(command==='toggle')toggle();
- else if(command==='next'){wanted=true;step();}
+ else if(command==='next')skipCurrent();
  else return false;
  return true;
 };

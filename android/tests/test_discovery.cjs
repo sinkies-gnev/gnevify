@@ -48,7 +48,8 @@ test('collaborations and fan uploads do not disguise a familiar artist in the fi
 test('drum and bass in a mixed listening history does not authorize dubstep',()=>{
  const drumSeed=track(30,'Drum artist','Drum & Bass');
  const drumRec=track(31,'Another drum artist','Drum and Bass');
- const result=E.rank([{seed:rap,tracks:[dub,rec]},{seed:drumSeed,tracks:[dub,drumRec]}]);
+ const second=track(32,'Second Drum artist','Drum & Bass');
+ const result=E.rank([{seed:rap,tracks:[dub,rec]},{seed:drumSeed,tracks:[dub,drumRec]}],new Set(),32,{anchors:[rap,drumSeed,second]});
  assert.ok(result.some(t=>t.id===31));
  assert.ok(result.some(t=>t.id===5));
  assert.ok(!result.some(t=>t.id===3));
@@ -89,4 +90,15 @@ test('a seed without metadata cannot override an established genre',()=>{
  const ids=E.rank(groups).map(t=>t.id);
  assert.ok(ids.includes(rec.id)&&ids.includes(connected.id));
  assert.ok(!ids.includes(disco.id)&&!ids.includes(electronica.id));
+});
+
+
+test('radio and smart discovery omit long DJ sets and require more than a lone bass seed',()=>{
+ const dnb=track(130,'ONDA ANDAR','Drum & Bass');
+ const peer={...track(131,'Drum&BassArena','Drum & Bass','','Flava D - Energy ft. Stush (Napes Remix)'),duration:228};
+ const set={...track(132,'CAFEDJ PERFIL 01','Hip-hop & Rap','','SETMIX - HIP HOP ANTIGO TRAXX'),duration:2488};
+ const genres=[{seed:rap,tracks:[set,rec]},{seed:dnb,tracks:[peer]}];
+ assert.deepEqual(E.rank(genres).map(t=>t.id),[rec.id]);
+ assert.deepEqual(E.rank([genres[1]]).map(t=>t.id),[peer.id]);
+ assert.deepEqual(E.queue([set],0,2).items.map(t=>t.id),[set.id]);
 });

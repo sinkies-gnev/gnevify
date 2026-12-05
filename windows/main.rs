@@ -732,6 +732,15 @@ impl MusicApp {
         self.wave_error = Some(error);
     }
 
+    fn skip_current_track(&mut self) {
+        if let Some(track) = self.player.current()
+            && (self.queue_auto || self.smart_ids.contains(&track.id))
+        {
+            self.history.record(track, true);
+        }
+        self.player.next();
+    }
+
     fn track_listening(&mut self) {
         let Some(track) = self.player.current() else {
             self.listen = wave::ListenSession::default();
@@ -801,7 +810,8 @@ impl MusicApp {
         if seeds.is_empty() { return; }
         let lookback = if self.smart_misses < 2 { 72 } else if self.smart_misses < 4 { 24 } else { 6 };
         let excluded = self.queue_base.iter().map(|t| t.id)
-            .chain(queue[index.saturating_sub(lookback)..].iter().map(|t| t.id)).collect();
+            .chain(queue[index.saturating_sub(lookback)..].iter().map(|t| t.id))
+            .chain(self.history.recent()).collect();
         let familiar = self.history.familiar_artists(&self.config.liked, &self.queue_base);
         self.smart_request = self.smart_request.wrapping_add(1);
         let serial = self.smart_request;
@@ -1892,7 +1902,7 @@ impl MusicApp {
                 if control(ui,play,if playing {"Пауза"} else {"Воспроизвести"},Some(if playing {ic::PAUSE} else {ic::PLAY}),true,!self.player.downloading && !waiting,1.0).clicked() {
                     if active { self.player.toggle(); } else if current.is_none() && !self.wave_loading { self.start_wave(); }
                 }
-                if control(ui,next,"Следующий трек",Some(ic::NEXT),false,current.is_some() && (!self.player.downloading || self.player.smart_continuation),1.0).clicked() { self.player.next(); }
+                if control(ui,next,"Следующий трек",Some(ic::NEXT),false,current.is_some() && (!self.player.downloading || self.player.smart_continuation),1.0).clicked() { self.skip_current_track(); }
                 let progress = if self.player.downloading { self.player.download_progress } else if dur.is_zero() {0.0} else { pos.as_secs_f32()/dur.as_secs_f32() };
                 let time_y = layout.timeline.center().y;
                 let start = if self.player.measuring_loudness() { "LUFS…".into() } else if self.player.downloading {format!("{:.0}%", progress*100.0)} else {fmt_dur(pos)};

@@ -5,6 +5,14 @@ use std::collections::{HashMap, HashSet};
 
 const LIMIT: usize = 32;
 
+pub(crate) fn recommendation_track(track: &Track) -> bool {
+    track.duration <= 15 * 60 && (track.duration < 6 * 60 || !{
+        let title = format!(" {} ", key(&track.title));
+        ["setmix", "dj set", "dj mix", "continuous mix", "full album", "full set", "radio show"]
+            .iter().any(|phrase| title.contains(&format!(" {phrase} ")))
+    })
+}
+
 #[derive(Clone)]
 struct Profile {
     track: Track,
@@ -72,9 +80,11 @@ fn bass_style(text: &str) -> Option<&'static str> {
         .any(|v| has(v))
     {
         Some("hardbass")
+    } else if ["drum and bass", "drum bass", "drum n bass", "drum in bass", "dnb", "d n b", "d b", "jungle", "neurofunk", "драм н бейс", "драм н бэйс"].iter().any(|v| has(v)) {
+        Some("drum and bass")
     } else if has("riddim") || has("риддим") {
         Some("riddim")
-    } else if has("dubstep") || has("дабстеп") {
+    } else if ["dubstep", "brostep", "tearout", "deathstep", "briddim", "дабстеп"].iter().any(|v| has(v)) {
         Some("dubstep")
     } else {
         None
@@ -92,7 +102,7 @@ impl Profile {
         bass_style(&self.genre)
             .or_else(|| bass_style(&self.track.title))
             .or_else(|| {
-                ["hardbass", "riddim", "dubstep"]
+                ["hardbass", "riddim", "dubstep", "drum and bass"]
                     .into_iter()
                     .find(|style| self.tags.iter().any(|tag| bass_style(tag) == Some(*style)))
             })
@@ -121,12 +131,16 @@ pub(crate) fn same_artist(a: &Track, b: &Track) -> bool {
 }
 
 fn relevance(seed: &Profile, candidate: &Profile, position: usize, votes: usize) -> Option<i32> {
-    if let Some(style) = candidate.bass_style()
-        && (seed.is_rap() || seed.bass_style() != Some(style))
-    {
+    if !recommendation_track(&candidate.track) { return None; }
+    let seed_bass = seed.bass_style();
+    let candidate_bass = candidate.bass_style();
+    if candidate_bass.is_some() && seed_bass != candidate_bass { return None; }
+    let seed_style = WaveStyle::from_profile(seed);
+    let candidate_style = WaveStyle::from_profile(candidate);
+    if matches!((&seed_style, &candidate_style), (Some(a), Some(b)) if !a.admits(b)) {
         return None;
     }
-    let genre_match = (!seed.genre.is_empty() && seed.genre == candidate.genre)
+    let genre_match = matches!((&seed_style, &candidate_style), (Some(a), Some(b)) if a.admits(b))
         || (seed.is_rap() && candidate.is_rap());
     let tags = seed.tags.intersection(&candidate.tags).count().min(5) as i32;
     let conflict = !seed.genre.is_empty() && !candidate.genre.is_empty() && !genre_match;
@@ -252,6 +266,8 @@ fn assemble(
     familiar_artists: &HashSet<String>,
     limit: usize,
 ) -> Vec<Track> {
+    let permitted = allowed_bass(groups);
+    let has_genre = groups.iter().any(|g| recommendation_track(&g.seed.track) && WaveStyle::from_profile(&g.seed).is_some());
     let mut support = HashMap::<i64, usize>::new();
     for group in groups {
         for (pos, p) in group.peers.iter().enumerate() {
@@ -268,13 +284,17 @@ fn assemble(
     };
     let mut best = HashMap::<i64, (i32, &Track)>::new();
     for group in groups {
+        if !recommendation_track(&group.seed.track) || group.seed.bass_style().is_some_and(|s| !permitted.contains(s)) { continue; }
         let affinity = seeds
             .iter()
             .find(|seed| seed.id() == group.seed.track.id)
             .map_or(0, |seed| (seed.affinity().min(12.0) * 2.0).round() as i32);
         for (pos, p) in group.peers.iter().enumerate() {
             let id = p.track.id;
-            if excluded.contains(&id) || seed_ids.contains(&id) {
+            if excluded.contains(&id) || seed_ids.contains(&id)
+                || p.bass_style().is_some_and(|s| !permitted.contains(s))
+                || (has_genre && WaveStyle::from_profile(&group.seed).is_none() && WaveStyle::from_profile(p).is_some())
+            {
                 continue;
             }
             let Some(relevance) =
@@ -375,6 +395,7 @@ impl WaveStyle {
     }
 
     fn from_profile(profile: &Profile) -> Option<Self> {
+        if let Some(style) = profile.bass_style() { return Self::parse(style); }
         let primary = Self::parse(&profile.genre);
         if primary.as_ref().is_some_and(|style| !style.is_broad()) {
             return primary;
@@ -411,6 +432,24 @@ impl WaveStyle {
     }
 }
 
+fn allowed_bass(groups: &[Group]) -> HashSet<&'static str> {
+    let has_other_taste = groups.iter().any(|g| {
+        recommendation_track(&g.seed.track) && g.seed.bass_style().is_none()
+            && WaveStyle::from_profile(&g.seed).is_some()
+    });
+    let mut artists = HashMap::<_, Vec<&Track>>::new();
+    for seed in groups.iter().map(|g| &g.seed).filter(|seed| recommendation_track(&seed.track)) {
+        let Some(style) = seed.bass_style() else { continue; };
+        let entries = artists.entry(style).or_default();
+        if !entries.iter().any(|track| same_artist(track, &seed.track)) {
+            entries.push(&seed.track);
+        }
+    }
+    artists.into_iter().filter_map(|(style, entries)| {
+        (entries.len() >= 2 || !has_other_taste).then_some(style)
+    }).collect()
+}
+
 fn wave_candidates(
     groups: &[Group],
     fresh: &[Profile],
@@ -423,6 +462,7 @@ fn wave_candidates(
         .iter()
         .map(|group| WaveStyle::from_profile(&group.seed))
         .collect();
+    let permitted = allowed_bass(groups);
     let has_style = styles.iter().any(Option::is_some);
     let mut seen = excluded.clone();
     seen.extend(seeds.iter().map(Seed::id));
@@ -432,11 +472,15 @@ fn wave_candidates(
     let mut additional = Vec::new();
     let mut used_styles = HashMap::new();
     for (group, style) in groups.iter().zip(&styles) {
+        if !recommendation_track(&group.seed.track) || group.seed.bass_style().is_some_and(|s| !permitted.contains(s)) { continue; }
         let affinity = seeds
             .iter()
             .find(|seed| seed.id() == group.seed.track.id)
             .map_or(0, |seed| (seed.affinity().min(12.0) * 2.0).round() as i32);
         let score = |candidate: &Profile, position: usize, discovery: bool| {
+            if !recommendation_track(&candidate.track)
+                || candidate.bass_style().is_some_and(|s| !permitted.contains(s) || group.seed.bass_style() != Some(s))
+            { return None; }
             let candidate_style = WaveStyle::from_profile(candidate);
             let genre_points = match (style, &candidate_style) {
                 (Some(base), Some(peer)) if base.admits(peer) => 42,
@@ -691,6 +735,23 @@ pub fn build_daily(client: &ScClient, seeds: &[Seed], today: u64) -> Result<Dail
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn hours_long_sets_and_isolated_bass_seeds_do_not_fill_a_rap_queue() {
+        let mut set = item(3, "CAFEDJ PERFIL 01", "Hip-hop & Rap", "");
+        set.track.title = "SETMIX - HIP HOP ANTIGO TRAXX (VOLUME 01)".into();
+        set.track.duration = 2488;
+        let groups = [
+            Group { seed: item(1, "Rap artist", "Hip-hop & Rap", ""), peers: vec![set, item(4, "Rap peer", "Rap", "")] },
+            Group { seed: item(2, "ONDA ANDAR", "Drum & Bass", ""), peers: vec![item(5, "Drum&BassArena", "Drum & Bass", "jungle")] },
+        ];
+        let seeds = [Seed::weighted(&groups[0].seed.track, 5.0), Seed::weighted(&groups[1].seed.track, 8.0)];
+        let excluded = HashSet::new();
+        let familiar = HashSet::new();
+        assert_eq!(wave_candidates(&groups, &[], &seeds, &excluded, &familiar, 30).iter().map(|t| t.id).collect::<Vec<_>>(), [4]);
+        assert_eq!(assemble(&groups, &seeds, &excluded, &familiar, 30).iter().map(|t| t.id).collect::<Vec<_>>(), [4]);
+        assert_eq!(wave_candidates(&groups[1..], &[], &seeds[1..], &excluded, &familiar, 30)[0].id, 5);
+    }
+
     #[test]
     fn wave_rejects_known_conflicts_despite_shared_tags_and_uses_both_tastes() {
         let groups = [

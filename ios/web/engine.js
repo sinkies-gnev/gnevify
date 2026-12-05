@@ -14,12 +14,12 @@ function parse(raw){
 // and bass music; it is not enough to override an explicit genre mismatch.
 const bassGenres=[
  ['dubstep',/\b(?:dubstep|tearout|brostep|riddim|deathstep|briddim)\b|дабстеп|риддим/],
- ['dnb',/\b(?:drum(?: and)? bass|dnb|d n b|jungle)\b|драм н бейс/],
+ ['dnb',/\b(?:drum(?: and| n| in)? bass|dnb|d n b|d b|jungle|neurofunk)\b|драм[ -]н[ -]б[эе]йс/],
  ['hard dance',/\b(?:hardbass|hard bass|hardstyle|jumpstyle)\b|хардбасс/],
  ['phonk house',/\b(?:phonk house|house phonk|brazilian phonk|drift phonk)\b/],
 ];
 function bassStyles(track){
- const description=[genre(track.genre),...tagset(track.tags)].join(' / ');
+ const description=[genre(track.genre),key(track.title),...tagset(track.tags)].join(' / ');
  return bassGenres.filter(([,rule])=>rule.test(description)).map(([style])=>style);
 }
 function family(value){
@@ -58,10 +58,14 @@ function soundStyle(t){
  const styles=scenePatterns.filter(([,rule])=>rule.test(desc)).map(([style])=>style);
  return {g,tags,styles,bass:bassStyles(t)};
 }
+function recommendationTrack(track){
+ const seconds=Number(track?.duration)||0;
+ return !!track?.id&&seconds<=900&&!(seconds>=360&&/\b(?:setmix|dj (?:set|mix)|continuous mix|full album|full set|radio show)\b/.test(key(track.title)));
+}
 function tasteSeeds(history,likes,saved,limit=12){
  const out=[],artists=new Set(),titles=new Set();
  for(const track of [...history.filter(t=>!t.auto).slice(0,24),...likes.slice(0,24),...saved]){
-  if(!track?.id)continue;
+  if(!recommendationTrack(track))continue;
   const artist=performer(track), title=recording(track);
   if(artists.has(artist)||titles.has(title))continue;
   artists.add(artist);titles.add(title);out.push(track);
@@ -82,14 +86,26 @@ function rank(groups,exclude=new Set(),limit=32,{anchors=groups.map(g=>g.seed),r
  }
  const best=new Map(), metadata=new Map();
  const style=t=>{if(!metadata.has(t))metadata.set(t,soundStyle(t));return metadata.get(t);};
- const known=Array.from(anchors,style).filter(s=>s.g||s.styles.length);
+ const seedsById=new Map(anchors.filter(recommendationTrack).map(t=>[t.id,t]));
+ for(const {seed} of groups){if(seedsById.has(seed.id)&&recommendationTrack(seed))seedsById.set(seed.id,seed);}
+ const eligible=[...seedsById.values()];
+ const known=eligible.map(style).filter(s=>s.g||s.styles.length||s.bass.length);
+ const permitsBass=value=>{
+  const matching=eligible.filter(t=>style(t).bass.includes(value));
+  const independent=new Set(matching.map(performer));
+  const other=known.some(s=>!s.bass.length&&(s.g||s.styles.length));
+  return independent.size>=2||(independent.size===1&&!other);
+ };
+ const bassAllowed=new Map(bassGenres.map(([value])=>[value,permitsBass(value)]));
  for(const {seed,tracks} of groups){
   if(!trusted.has(seed.id))continue;
+  if(!seedsById.has(seed.id))continue;
   const a=style(seed);
+  if(a.bass.some(value=>!bassAllowed.get(value)))continue;
   for(const [i,t] of tracks.entries()){
-   if(!t?.id||seen.has(t.id)||signatures.has(recording(t)))continue;
+   if(!recommendationTrack(t)||seen.has(t.id)||signatures.has(recording(t)))continue;
    const b=style(t), related=votes.get(t.id)||1;
-   if(b.bass.some(value=>!a.bass.includes(value)))continue;
+   if(b.bass.some(value=>!bassAllowed.get(value)||!a.bass.includes(value)))continue;
    if(!a.g&&!a.styles.length&&b.g&&known.length&&!known.some(s=>s.g===b.g||s.styles.some(value=>b.styles.includes(value))))continue;
    const match=a.styles.some(value=>b.styles.includes(value))||a.bass.some(value=>b.bass.includes(value));
    if(b.styles.length&&!match&&(!a.g||a.g!==b.g||a.styles.length))continue;
@@ -128,7 +144,7 @@ function fill(q,candidates,lookback=72){
  q.items=q.items.filter((t,i)=>{if(i<cut&&(q.recs.delete(t.id)||q.radio)){removed++;return false;}return true;});q.at-=removed;
  const seen=new Set(q.items.map(t=>t.id));
  if(q.radio){
-  const signatures=new Set(q.items.map(recording)),pool=candidates.slice();
+  const signatures=new Set(q.items.map(recording)),pool=candidates.filter(recommendationTrack);
   let added=0;
   while(q.items.length-q.at-1<20){
    const i=pool.findIndex(t=>!seen.has(t.id)&&!signatures.has(recording(t))&&!samePerformer(q.items[q.items.length-1],t));
@@ -138,7 +154,8 @@ function fill(q,candidates,lookback=72){
   return added;
  }
  const tail=q.items.splice(q.at+1);const slots=Math.max(Math.ceil(tail.length/3),8-tail.length);const built=[];
- for(const t of candidates){if(built.length>=slots)break;if(seen.has(t.id))continue;seen.add(t.id);q.recs.add(t.id);built.push(t);}
+ const signatures=new Set([...q.original,...q.items,...tail].map(recording));
+ for(const t of candidates){if(built.length>=slots)break;if(!recommendationTrack(t)||seen.has(t.id)||signatures.has(recording(t)))continue;signatures.add(recording(t));seen.add(t.id);q.recs.add(t.id);built.push(t);}
  let n=0;tail.forEach((t,i)=>{q.items.push(t);if(!q.radio&&(i%3===1||i+1===tail.length)&&built[n])q.items.push(built[n++]);});
  q.items.push(...built.slice(n));return built.length;
 }
@@ -148,5 +165,5 @@ function setMode(q,mode){
  const tail=q.original.filter(t=>{const n=counts.get(t.id)||0;if(n)counts.set(t.id,n-1);return !n;});if(mode)shuffled(tail);
  q.items=q.items.slice(0,q.at+1).concat(tail);q.recs=new Set(q.items.filter(t=>q.recs.has(t.id)).map(t=>t.id));
 }
-const api={key,genre,parse,rank,tasteSeeds,queue,fill,advance,setMode};if(typeof module!=='undefined')module.exports=api;else global.GnevifyEngine=api;
+const api={key,genre,parse,rank,tasteSeeds,recommendationTrack,queue,fill,advance,setMode};if(typeof module!=='undefined')module.exports=api;else global.GnevifyEngine=api;
 })(globalThis);
