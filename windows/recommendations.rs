@@ -340,13 +340,44 @@ pub(crate) fn artist_key(s: &str) -> String {
     key(s)
 }
 
+// A broad genre on one upload is not an artist scene. Require a second
+// connection for multi-seed mixes, even when genre metadata is missing.
+fn connected(groups: &mut [Group], familiar: &HashSet<String>) {
+    if groups.len() < 2 { return; }
+    let mut artists = HashMap::<String, HashSet<i64>>::new();
+    let mut ids = HashMap::<i64, HashSet<i64>>::new();
+    for g in groups.iter() {
+        for p in &g.peers {
+            artists.entry(artist_key(&p.track.artist)).or_default().insert(g.seed.track.id);
+            ids.entry(p.track.id).or_default().insert(g.seed.track.id);
+        }
+    }
+    for g in groups {
+        let seed = &g.seed;
+        let title = key(&seed.track.title);
+        let producer = title.split_once("prod ").map(|(_, s)| s.trim()).filter(|s| s.len() >= 4);
+        g.peers.retain(|p| {
+            let artist = artist_key(&p.track.artist);
+            let shared_tag = seed.tags.intersection(&p.tags).any(|t| {
+                t.len() >= 5 && t != &seed.genre && t != &p.genre &&
+                !matches!(t.as_str(), "ambient" | "music" | "remix" | "chill" | "soundcloud" | "original")
+            });
+            ids[&p.track.id].len() >= 2 || (!artist.is_empty() &&
+                (artists[&artist].len() >= 2 || familiar.contains(&artist))) || shared_tag
+                || producer.is_some_and(|name| key(&p.track.title).contains(name))
+        });
+    }
+}
+
 pub fn suggestions(
     client: &ScClient,
     seeds: &[Seed],
     excluded: &HashSet<i64>,
     familiar: &HashSet<String>,
 ) -> Vec<Track> {
-    assemble(&collect(client, seeds), seeds, excluded, familiar, LIMIT)
+    let mut groups = collect(client, seeds);
+    connected(&mut groups, familiar);
+    assemble(&groups, seeds, excluded, familiar, LIMIT)
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -485,6 +516,12 @@ impl Taste {
     }
 
     fn allows(&self, seed: &Profile, peer: &Profile) -> bool {
+        let marked = |p: &Profile| {
+            let text = format!(" {} {} ", key(&p.track.artist), key(&p.track.title));
+            [" dj ", " диджей ", " ost ", " qawwali ", " ambient ", " rework "]
+                .iter().any(|marker| text.contains(marker))
+        };
+        if marked(peer) && !marked(seed) { return false; }
         if Self::rap(peer) && (!Self::rap(seed) || self.rap * 6.0 < self.known) {
             return false;
         }
@@ -549,6 +586,8 @@ fn wave_candidates(
             { return None; }
             let candidate_style = WaveStyle::from_profile(candidate);
             let genre_points = match (style, &candidate_style) {
+                (Some(base), _) if discovery && (base.is_broad() || base.name == "ambient")
+                    && group.seed.tags.is_disjoint(&candidate.tags) => return None,
                 (Some(base), Some(peer)) if base.admits(peer) => 42,
                 (Some(_), Some(_)) => return None,
                 (None, Some(_)) if has_style => return None,
@@ -652,7 +691,11 @@ pub fn wave_suggestions(
     batch: usize,
     limit: usize,
 ) -> Vec<Track> {
-    let groups = collect_groups(client, seeds, true);
+    let mut groups = collect_groups(client, seeds, true);
+    connected(&mut groups, familiar);
+    if groups.len() > 1 {
+        return wave_candidates(&groups, &[], seeds, excluded, familiar, limit);
+    }
     let mut styles = HashSet::new();
     let queries: Vec<_> = groups
         .iter()
@@ -908,6 +951,21 @@ mod tests {
             sc: None,
         };
         Profile::from_raw(track, &serde_json::json!({"genre":genre,"tag_list":tags}))
+    }
+    #[test]
+    fn generic_genre_alone_does_not_admit_djs_or_unrelated_uploads() {
+        let mut bad = item(2, "DJ Marvello", "Ambient", "");
+        bad.track.title = "Running Back to You".into();
+        let groups = [Group { seed: item(1, "Artist", "Ambient", "darkwave"),
+            peers: vec![bad, item(3, "Other", "Ambient", "darkwave")] }];
+        let fresh = [item(4, "Ambient", "Ambient", "")];
+        let ids = HashSet::new();
+        let artists = HashSet::new();
+        let wave = wave_candidates(&groups, &fresh, &[], &ids, &artists, 10);
+        let smart = assemble(&groups, &[], &ids, &artists, 10);
+        for mix in [wave, smart] {
+            assert_eq!(mix.iter().map(|t| t.id).collect::<Vec<_>>(), [3]);
+        }
     }
     #[test]
     fn personal_mixes_follow_title_script_and_reject_unrelated_rap() {

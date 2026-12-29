@@ -3121,10 +3121,11 @@ fn catalog_live_check() {
     let library: Vec<_> = config.playlists.iter().flat_map(|p| p.tracks.iter().cloned()).collect();
     let history = wave::History::load();
     let seeds = history.wave_seeds(&config.liked, &library, 0);
-    let empty = std::collections::HashSet::new();
-    let artists = std::collections::HashSet::new();
-    let wave = recommendations::wave_suggestions(&client, &seeds, &empty, &artists, 0, 10);
-    let smart = recommendations::suggestions(&client, &seeds, &empty, &artists);
+    let excluded = history.recent().collect();
+    let artists = history.familiar_artists(&config.liked, &library);
+
+    let wave = recommendations::wave_suggestions(&client, &seeds, &excluded, &artists, 0, 10);
+    let smart = recommendations::suggestions(&client, &seeds, &excluded, &artists);
     eprintln!("ONDA={} wave={} smart={}", rows.len(), wave.len(), smart.len());
     assert!(!wave.is_empty() && !smart.is_empty());
 }
