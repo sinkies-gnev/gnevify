@@ -268,6 +268,7 @@ fn assemble(
 ) -> Vec<Track> {
     let permitted = allowed_bass(groups);
     let has_genre = groups.iter().any(|g| recommendation_track(&g.seed.track) && WaveStyle::from_profile(&g.seed).is_some());
+    let taste = Taste::learn(groups, seeds);
     let mut support = HashMap::<i64, usize>::new();
     for group in groups {
         for (pos, p) in group.peers.iter().enumerate() {
@@ -292,6 +293,7 @@ fn assemble(
         for (pos, p) in group.peers.iter().enumerate() {
             let id = p.track.id;
             if excluded.contains(&id) || seed_ids.contains(&id)
+                || !taste.allows(&group.seed, p)
                 || p.bass_style().is_some_and(|s| !permitted.contains(s))
                 || (has_genre && WaveStyle::from_profile(&group.seed).is_none() && WaveStyle::from_profile(p).is_some())
             {
@@ -432,6 +434,68 @@ impl WaveStyle {
     }
 }
 
+// Title script is a proxy, not a language detector. Mixed libraries keep both.
+#[derive(Default)]
+struct Taste {
+    cyrillic: f32,
+    latin: f32,
+    rap: f32,
+    known: f32,
+}
+
+impl Taste {
+    fn script(track: &Track) -> Option<bool> {
+        let title = track.title.split(['(', '[']).next().unwrap_or_default();
+        if title.chars().any(|c| matches!(c, '\u{0400}'..='\u{04ff}')) {
+            Some(true)
+        } else if title.chars().filter(char::is_ascii_alphabetic).count() >= 3 {
+            Some(false)
+        } else {
+            None
+        }
+    }
+
+    fn rap(profile: &Profile) -> bool {
+        match WaveStyle::from_profile(profile) {
+            Some(s) if s.name == "phonk" => false,
+            Some(s) if s.family == "hip hop" => true,
+            _ => profile.is_rap(),
+        }
+    }
+
+    fn learn(groups: &[Group], seeds: &[Seed]) -> Self {
+        let mut taste = Self::default();
+        for group in groups {
+            let seed = &group.seed;
+            let weight = seeds.iter().find(|s| s.id() == seed.track.id)
+                .map_or(1.0, |s| s.affinity().clamp(0.5, 12.0));
+            match Self::script(&seed.track) {
+                Some(true) => taste.cyrillic += weight,
+                Some(false) => taste.latin += weight,
+                None => (),
+            }
+            if Self::rap(seed) {
+                taste.rap += weight;
+                taste.known += weight;
+            } else if WaveStyle::from_profile(seed).is_some() {
+                taste.known += weight;
+            }
+        }
+        taste
+    }
+
+    fn allows(&self, seed: &Profile, peer: &Profile) -> bool {
+        if Self::rap(peer) && (!Self::rap(seed) || self.rap * 6.0 < self.known) {
+            return false;
+        }
+        match Self::script(&peer.track) {
+            Some(false) => self.cyrillic <= 4.0 * self.latin,
+            Some(true) => self.latin <= 4.0 * self.cyrillic,
+            None => true,
+        }
+    }
+}
+
 fn allowed_bass(groups: &[Group]) -> HashSet<&'static str> {
     let has_other_taste = groups.iter().any(|g| {
         recommendation_track(&g.seed.track) && g.seed.bass_style().is_none()
@@ -463,6 +527,7 @@ fn wave_candidates(
         .map(|group| WaveStyle::from_profile(&group.seed))
         .collect();
     let permitted = allowed_bass(groups);
+    let taste = Taste::learn(groups, seeds);
     let has_style = styles.iter().any(Option::is_some);
     let mut seen = excluded.clone();
     seen.extend(seeds.iter().map(Seed::id));
@@ -479,6 +544,7 @@ fn wave_candidates(
             .map_or(0, |seed| (seed.affinity().min(12.0) * 2.0).round() as i32);
         let score = |candidate: &Profile, position: usize, discovery: bool| {
             if !recommendation_track(&candidate.track)
+                || !taste.allows(&group.seed, candidate)
                 || candidate.bass_style().is_some_and(|s| !permitted.contains(s) || group.seed.bass_style() != Some(s))
             { return None; }
             let candidate_style = WaveStyle::from_profile(candidate);
@@ -842,6 +908,23 @@ mod tests {
             sc: None,
         };
         Profile::from_raw(track, &serde_json::json!({"genre":genre,"tag_list":tags}))
+    }
+    #[test]
+    fn personal_mixes_follow_title_script_and_reject_unrelated_rap() {
+        let mut seed = item(1, "A", "rock", "");
+        seed.track.title = "Город".into();
+        let mut other = item(2, "B", "rock", "");
+        other.track.title = "Дорога".into();
+        let mut rap = item(3, "C", "", "rap");
+        rap.track.title = "Район".into();
+        let groups = [Group { seed, peers: vec![item(4, "D", "rock", ""), rap, other] }];
+        let empty = HashSet::new();
+        let artists = HashSet::new();
+        let smart = assemble(&groups, &[], &empty, &artists, 8);
+        let wave = wave_candidates(&groups, &[item(5, "E", "rock", "")], &[], &empty, &artists, 8);
+        for mix in [smart, wave] {
+            assert_eq!(mix.iter().map(|t| t.id).collect::<Vec<_>>(), [2]);
+        }
     }
     #[test]
     fn ranks_genre_match_by_another_artist_above_same_artist_and_off_genre() {

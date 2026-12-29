@@ -16,6 +16,8 @@ mod sc;
 mod symph;
 mod track;
 mod wave;
+#[cfg(windows)]
+mod media_keys;
 mod yandex;
 mod spotify;
 #[cfg(windows)]
@@ -323,6 +325,7 @@ struct MusicApp {
     import_url: String,
     import_busy: bool,
     import_error: Option<String>,
+    media_keys: Option<std::sync::mpsc::Receiver<u32>>,
     volume_before_mute: f32,
     art: Option<(egui::TextureHandle, egui::TextureHandle)>,
     intro_started: Option<f64>,
@@ -411,6 +414,7 @@ impl MusicApp {
             import_url: String::new(),
             import_busy: false,
             import_error: None,
+            media_keys: None,
             volume_before_mute: volume,
             art: None,
             intro_started: None,
@@ -730,6 +734,33 @@ impl MusicApp {
         self.wave_loading = false;
         self.wave_retry.failed(Instant::now());
         self.wave_error = Some(error);
+    }
+
+    fn media_command(&mut self, key: u32) {
+        match key {
+            0xB0 if self.player.current().is_some() => self.skip_current_track(),
+            0xB1 if self.player.current().is_some() => self.player.prev(),
+            0xB2 => {
+                self.cancel_smart();
+                self.wave_request = self.wave_request.wrapping_add(1);
+                self.wave_loading = false;
+                self.wave_active = false;
+                self.player.endless = false;
+                self.player.smart_continuation = false;
+                self.player.stop();
+            }
+            0xB3 if self.player.current().is_some() => self.player.toggle(),
+            0xB3 if !self.wave_loading => self.start_wave(),
+            0x28 | 0x26 => {
+                let step = if key == 0x28 { -0.05 } else { 0.05 };
+                let v = (self.player.volume + step).clamp(0.0, 1.0);
+                if v > 0.0 { self.volume_before_mute = v; }
+                self.player.set_volume(v);
+                #[cfg(not(test))]
+                self.save_config();
+            }
+            _ => (),
+        }
     }
 
     fn skip_current_track(&mut self) {
@@ -2452,6 +2483,9 @@ impl MusicApp {
 
 impl eframe::App for MusicApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        while let Some(key) = self.media_keys.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.media_command(key);
+        }
         // e2e-тест: EUROSOUND_AUTOWAVE=1 -> через 1.5с стартуем волну автоматически
         if std::env::var("EUROSOUND_AUTOWAVE").is_ok()
             && !self.wave_active
@@ -3054,6 +3088,7 @@ fn main() -> eframe::Result<()> {
             #[cfg(windows)]
             let app = {
                 let mut app = app;
+                app.media_keys = Some(media_keys::listen(cc.egui_ctx.clone()));
                 app.updates.check(&cc.egui_ctx, false);
                 app
             };
@@ -3063,6 +3098,19 @@ fn main() -> eframe::Result<()> {
 }
 
 #[cfg(test)]
+#[test]
+fn media_stop_cancels_pending_playback() {
+    let mut app = MusicApp::new();
+    app.wave_loading = true;
+    app.smart_loading = true;
+    app.player.endless = true;
+    app.player.volume = 0.02;
+    app.media_command(0x28);
+    assert_eq!(app.player.volume, 0.0);
+    app.media_command(0xB2);
+    assert!(!app.wave_loading && !app.smart_loading && !app.player.endless);
+}
+
 #[test]
 fn wave_result_appends_without_resetting_current_playback() {
     let mut app = MusicApp::new();
