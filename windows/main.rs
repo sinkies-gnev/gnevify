@@ -201,7 +201,17 @@ impl Config {
         std::fs::rename(&temp, &path).map_err(|e| e.to_string())
     }
     fn effective_sc_id(&self) -> String {
-        sc::DEFAULT_CLIENT_ID.to_owned()
+        // Portable builds can reuse this installation's public catalog identifier.
+        std::env::var("GNEVIFY_SC_CLIENT_ID").ok()
+            .filter(|id| !id.trim().is_empty())
+            .or_else(|| (!sc::DEFAULT_CLIENT_ID.is_empty()).then(|| sc::DEFAULT_CLIENT_ID.to_owned()))
+            .or_else(|| self.liked.iter().rev()
+                .chain(self.playlists.iter().rev().flat_map(|list| list.tracks.iter().rev()))
+                .filter_map(|t| t.sc.as_ref())
+                .map(|sc| sc.client_id.trim())
+                .find(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()))
+                .map(str::to_owned))
+            .unwrap_or_default()
     }
 }
 
@@ -825,6 +835,9 @@ impl MusicApp {
         if let Some(current) = self.player.current().filter(|t| !self.smart_ids.contains(&t.id)) {
             let affinity = if self.is_liked(current) { 8.0 } else { 5.0 };
             add(wave::Seed::weighted(current, affinity));
+        }
+        for seed in self.history.seeds(&[], &[]).into_iter().take(2) {
+            add(seed);
         }
         for t in queue[index+1..].iter().filter(|t| !self.smart_ids.contains(&t.id)).take(3) {
             let affinity = if self.is_liked(t) { 7.0 } else { 3.0 };
@@ -3098,6 +3111,24 @@ fn main() -> eframe::Result<()> {
 }
 
 #[cfg(test)]
+#[test]
+#[ignore = "requires local catalog access"]
+fn catalog_live_check() {
+    let config = Config::load();
+    let mut client = sc::ScClient::new(reqwest::blocking::Client::new(), config.effective_sc_id());
+    let rows = client.search("ONDA", 10).unwrap();
+    assert!(!rows.is_empty());
+    let library: Vec<_> = config.playlists.iter().flat_map(|p| p.tracks.iter().cloned()).collect();
+    let history = wave::History::load();
+    let seeds = history.wave_seeds(&config.liked, &library, 0);
+    let empty = std::collections::HashSet::new();
+    let artists = std::collections::HashSet::new();
+    let wave = recommendations::wave_suggestions(&client, &seeds, &empty, &artists, 0, 10);
+    let smart = recommendations::suggestions(&client, &seeds, &empty, &artists);
+    eprintln!("ONDA={} wave={} smart={}", rows.len(), wave.len(), smart.len());
+    assert!(!wave.is_empty() && !smart.is_empty());
+}
+
 #[test]
 fn media_stop_cancels_pending_playback() {
     let mut app = MusicApp::new();

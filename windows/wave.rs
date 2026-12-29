@@ -234,6 +234,17 @@ impl History {
 
     pub fn wave_seeds(&self, liked: &[Track], library: &[Track], batch: usize) -> Vec<Seed> {
         let mut seeds = self.ranked_seeds(liked, library, true);
+        // Reserve two discovery slots for recent manual plays, even with many likes.
+        let mut slot = 2;
+        for play in self.tracks.iter().filter(|t| !t.from_radio && t.weight >= 1.0)
+            .filter(|t| now().saturating_sub(t.intentional_time().unwrap_or(t.last_played)) < 7 * 86400)
+            .take(2)
+        {
+            if let Some(i) = seeds.iter().position(|s| s.id == play.id) {
+                if i > slot { seeds[slot..=i].rotate_right(1); }
+                slot += 1;
+            }
+        }
         let anchor_count = seeds.len().min(6);
         let tail = &mut seeds[anchor_count..];
         if !tail.is_empty() {
@@ -454,6 +465,15 @@ mod tests {
         );
     }
 
+    #[test]
+    fn recent_manual_play_survives_many_likes() {
+        let history = History { tracks: vec![ListenedTrack {
+            id: 99, artist: "Other".into(), weight: 1.0, last_played: now(),
+            owner_id: 99, from_radio: false, last_intentional: Some(now()),
+        }] };
+        let likes: Vec<_> = (1..=40).map(track).collect();
+        assert!(history.wave_seeds(&likes, &[], 0).iter().take(5).any(|s| s.id() == 99));
+    }
     #[test]
     fn rotating_wave_seeds_keep_likes_and_surface_more_intentional_tracks() {
         let history = History {
